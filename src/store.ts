@@ -4,7 +4,7 @@
 // only durable path, and the one that notifies sidecar writers (XMP Tools).
 
 import { api } from "./runtime.ts";
-import type { StoreHook } from "./safelight";
+import type { AppStore } from "./safelight";
 import { keyOf, normalizeKeywordName } from "./model/names.ts";
 import {
   closureNameSet,
@@ -25,6 +25,7 @@ import {
 import { parseLrText, serializeLrText, type ParsedLrText } from "./model/lr-text.ts";
 
 export const SETTING_TAG_ANCESTORS = "tagAncestors";
+export const SETTING_APPLY_TAKEN_SUGGESTION = "applyTakenSuggestion";
 const SETTING_TREE = "tree";
 const SETTING_PANEL_UI = "panelUi";
 const PERSIST_DELAY_MS = 300;
@@ -39,7 +40,7 @@ export interface HKState {
   editingKey: string | null;
 }
 
-export let kw!: StoreHook<HKState>;
+export let kw!: AppStore<HKState>;
 
 let persistTimer: number | undefined;
 let uiTimer: number | undefined;
@@ -144,6 +145,23 @@ function pushRecent(names: string[]): void {
     return { recent: next.slice(0, RECENT_LIMIT) };
   });
   persistPanelUi();
+}
+
+/** The recent keywords still in the tree, in the tree's spelling: a chip for a
+ *  keyword deleted or merged elsewhere (another window, an older session)
+ *  would otherwise recreate it at the top level. */
+export function recentChips(recent: string[], roots: KeywordNode[]): string[] {
+  const index = indexTree(roots);
+  const chips: string[] = [];
+  const seen = new Set<string>();
+  for (const name of recent) {
+    const key = keyOf(name);
+    const entry = index.get(key);
+    if (!entry || seen.has(key)) continue;
+    seen.add(key);
+    chips.push(entry.node.name);
+  }
+  return chips;
 }
 
 // ── apply / remove ───────────────────────────────────────────────────────────
@@ -275,6 +293,7 @@ export async function removeFromTargets(key: string): Promise<void> {
 export interface RenameOutcome {
   ok: boolean;
   message: string | null;
+  tone: "info" | "warning";
 }
 
 /** Put back a tree snapshot taken before an edit whose photo write failed. */
@@ -292,8 +311,8 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
   const snapshot = structuredClone(roots);
   const res = renameNode(roots, key, newName);
 
-  if (res.kind === "invalid") return { ok: false, message: res.reason };
-  if (res.kind === "missing") return { ok: false, message: "Keyword no longer exists" };
+  if (res.kind === "invalid") return { ok: false, message: res.reason, tone: "warning" };
+  if (res.kind === "missing") return { ok: false, message: "Keyword no longer exists", tone: "warning" };
 
   const finalName = res.kind === "merged" ? res.into : indexTree(roots).get(keyOf(normalizeKeywordName(newName)))?.node.name;
   let warning: string | null = null;
@@ -304,7 +323,7 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
       await catalog.addKeywords(before.ids, [finalName]);
     } catch (err) {
       restoreTree(snapshot);
-      return { ok: false, message: `Couldn't rename "${oldName}": ${String(err)}` };
+      return { ok: false, message: `Couldn't rename "${oldName}": ${String(err)}`, tone: "warning" };
     }
     // Core matches keywords exactly, so only spellings other than the final one go.
     const stale = before.variants.filter((v) => v !== finalName);
@@ -319,6 +338,10 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
 
   const newKey = finalName ? keyOf(finalName) : key;
   kw.setState((s) => ({
+    recent: recentChips(
+      s.recent.map((r) => (keyOf(r) === key && finalName ? finalName : r)),
+      s.roots,
+    ),
     expanded: s.expanded.map((k) => (k === key ? newKey : k)),
     filterKeys: s.filterKeys.map((k) => (k === key ? newKey : k)),
     editingKey: s.editingKey === key ? newKey : s.editingKey,
@@ -329,6 +352,7 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
   return {
     ok: true,
     message: warning ?? (res.kind === "merged" ? `Merged into "${res.into}"` : null),
+    tone: warning ? "warning" : "info",
   };
 }
 
@@ -363,6 +387,7 @@ export async function deleteNodeAction(key: string): Promise<string | null> {
     }
   }
   kw.setState((s) => ({
+    recent: s.recent.filter((r) => !keys.has(keyOf(r))),
     filterKeys: s.filterKeys.filter((k) => !keys.has(k)),
     expanded: s.expanded.filter((k) => !keys.has(k)),
     editingKey: s.editingKey && keys.has(s.editingKey) ? null : s.editingKey,
@@ -497,6 +522,16 @@ export function importLrText(text: string): ImportOutcome {
 
 export function exportLrText(): string {
   return serializeLrText(kw.getState().roots);
+}
+
+export const KEYWORD_LIST_FILE = "safelight-keywords.txt";
+
+/** Save the tree as a keyword-list file where the person chooses. Rejects when
+ *  the write fails. */
+export async function saveKeywordList(): Promise<"saved" | "cancelled" | "empty"> {
+  const text = exportLrText();
+  if (!text) return "empty";
+  return (await api.files.saveText(KEYWORD_LIST_FILE, text)) ? "saved" : "cancelled";
 }
 
 /** Batch hierarchy learning during imports: paths queue up and fold into the

@@ -6,6 +6,7 @@
 import type { ReactElement } from "react";
 import { React, ui } from "../runtime";
 import { keyOf } from "../model/names.ts";
+import { matchesSearch, searchNeedle, unfiledMatching } from "../model/search.ts";
 import { createNode, indexTree, type KeywordNode } from "../model/tree.ts";
 import {
   addRootKeyword,
@@ -13,24 +14,22 @@ import {
   checkStateOf,
   clearFilter,
   createChild,
-  exportLrText,
   importLrText,
   kw,
   moveNodeAction,
   removeFromTargets,
+  saveKeywordList,
   setEditing,
   targetIds,
   targetKeyCounts,
   toggleFilterKey,
 } from "../store";
-import { EntryField, type Notice } from "./EntryField.tsx";
+import { EntryField } from "./EntryField.tsx";
 import { NodeEditor } from "./NodeEditor.tsx";
 import { DND_KEYWORD, TreeRow, type RowData } from "./TreeRow.tsx";
 import { useKeywordCounts, useTargetPhotos } from "./hooks.ts";
 import { useMenu } from "./menu.tsx";
 import type { ContextMenuItem } from "../safelight";
-
-const NOTICE_MS = 6000;
 
 interface VisibleRow {
   data: RowData;
@@ -47,20 +46,11 @@ export function KeywordTreePanel(): ReactElement {
   const counts = useKeywordCounts();
   const targetCounts = React.useMemo(() => targetKeyCounts(targets), [targets]);
 
-  const [notice, setNotice] = React.useState<Notice | null>(null);
   const [search, setSearch] = React.useState("");
   const [renamingKey, setRenamingKey] = React.useState<string | null>(null);
   const [armDelete, setArmDelete] = React.useState(false);
   const { menu, openMenu } = useMenu();
   const fileRef = React.useRef<HTMLInputElement | null>(null);
-
-  React.useEffect(() => {
-    if (!notice) return;
-    const t = window.setTimeout(() => setNotice(null), NOTICE_MS);
-    return () => window.clearTimeout(t);
-  }, [notice]);
-
-  const say = React.useCallback((text: string) => setNotice({ tone: "info", text }), []);
 
   // Visible rows: the expansion-driven walk, or — while searching — every
   // match (name or synonym) with its ancestor chain forced open.
@@ -77,17 +67,14 @@ export function KeywordTreePanel(): ReactElement {
     };
     for (const root of roots) sumDeep(root);
 
-    const needle = search.trim().toLowerCase();
+    const needle = searchNeedle(search);
     let visibleKeys: Set<string> | null = null;
     if (needle) {
       visibleKeys = new Set();
       const walk = (nodes: KeywordNode[], ancestors: string[]) => {
         for (const node of nodes) {
           const key = keyOf(node.name);
-          const hit =
-            node.name.toLowerCase().includes(needle) ||
-            node.synonyms.some((s) => s.toLowerCase().includes(needle));
-          if (hit) {
+          if (matchesSearch(node.name, node.synonyms, needle)) {
             visibleKeys!.add(key);
             for (const a of ancestors) visibleKeys!.add(a);
           }
@@ -126,18 +113,22 @@ export function KeywordTreePanel(): ReactElement {
       .sort((a, b) => b[1].count - a[1].count)
       .map(([key, { display, count }]) => ({ key, display, count }));
   }, [revision, counts]);
+  // The search box only shows beside a tree, so an empty tree searches nothing.
+  const activeSearch = treeIsEmpty ? "" : search;
+  const shownUnfiled = React.useMemo(() => unfiledMatching(unfiled, activeSearch), [unfiled, activeSearch]);
+  const noMatches = searchNeedle(activeSearch) !== "" && rows.length === 0 && shownUnfiled.length === 0;
 
   const menuFor = (data: RowData, isUnfiled: boolean): ContextMenuItem[] => {
     const name = data.node.name;
     const haveTargets = targetIds().length > 0;
     if (isUnfiled) {
       return [
-        { label: "Add to keyword tree", onClick: () => { addRootKeyword(name); say(`Added "${name}" to the tree`); } },
+        { label: "Add to keyword tree", onClick: () => { addRootKeyword(name); ui.notify(`Added "${name}" to the tree`); } },
         { label: "Filter by this", onClick: () => toggleFilterKey(data.key, false) },
         {
           label: "Remove from selection",
           disabled: !haveTargets,
-          onClick: () => void removeFromTargets(data.key).then(() => say(`Removed "${name}"`)),
+          onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`)),
         },
       ];
     }
@@ -148,12 +139,12 @@ export function KeywordTreePanel(): ReactElement {
       {
         label: "Apply to selection",
         disabled: !haveTargets,
-        onClick: () => void applyPaths([[name]]).then(() => say(`Applied "${name}"`)),
+        onClick: () => void applyPaths([[name]]).then(() => ui.notify(`Applied "${name}"`)),
       },
       {
         label: "Remove from selection",
         disabled: !haveTargets,
-        onClick: () => void removeFromTargets(data.key).then(() => say(`Removed "${name}"`)),
+        onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`)),
       },
       { label: "Filter by this", onClick: () => toggleFilterKey(data.key, false) },
       { label: "Delete…", danger: true, onClick: () => { setArmDelete(true); setEditing(data.key); } },
@@ -163,31 +154,31 @@ export function KeywordTreePanel(): ReactElement {
   const onImportFile = async (file: File) => {
     const { stats, parsed } = importLrText(await file.text());
     if (parsed.keywordCount === 0) {
-      setNotice({
-        tone: "warn",
-        text: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?",
+      ui.notify({
+        message: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?",
+        tone: "warning",
       });
       return;
     }
     const skipped = parsed.errors.length ? ` — ${parsed.errors.length} line(s) skipped` : "";
-    setNotice({
-      tone: parsed.errors.length ? "warn" : "info",
-      text: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`,
+    ui.notify({
+      message: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`,
+      tone: parsed.errors.length ? "warning" : "info",
     });
   };
 
   const onExport = () => {
-    const text = exportLrText();
-    if (!text) {
-      setNotice({ tone: "warn", text: "The keyword tree is empty" });
-      return;
-    }
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "safelight-keywords.txt";
-    a.click();
-    URL.revokeObjectURL(url);
+    saveKeywordList().then(
+      (outcome) => {
+        if (outcome === "empty") ui.notify({ message: "The keyword tree is empty", tone: "warning" });
+      },
+      (err: unknown) => {
+        ui.notify({
+          message: `Couldn't save the keyword list: ${err instanceof Error ? err.message : String(err)}`,
+          tone: "warning",
+        });
+      },
+    );
   };
 
   return (
@@ -208,27 +199,13 @@ export function KeywordTreePanel(): ReactElement {
       }}
     >
       <ui.Stack gap={8}>
-        <EntryField onNotice={setNotice} />
-
-        {notice && (
-          <div
-            style={{
-              borderLeft: `2px solid ${notice.tone === "warn" ? ui.tokens.rating : ui.tokens.accent}`,
-              paddingLeft: 8,
-              fontSize: 11,
-              lineHeight: 1.5,
-              color: ui.tokens.textSecondary,
-            }}
-          >
-            {notice.text}
-          </div>
-        )}
+        <EntryField />
 
         {filterKeys.length > 0 && (
           <ui.Row gap={6} align="center">
-            <span style={{ fontSize: 11, color: ui.tokens.textSecondary }}>
+            <ui.Text tone="secondary">
               Filtering by {filterKeys.length} keyword{filterKeys.length > 1 ? "s" : ""}
-            </span>
+            </ui.Text>
             <ui.Button variant="ghost" size="sm" onClick={clearFilter}>
               Clear
             </ui.Button>
@@ -240,11 +217,7 @@ export function KeywordTreePanel(): ReactElement {
         )}
 
         {treeIsEmpty && unfiled.length === 0 ? (
-          <div style={{ fontSize: 11, lineHeight: 1.5, color: ui.tokens.textMuted }}>
-            No keywords yet. Type above to tag the selected photos — use{" "}
-            <span style={{ fontFamily: ui.tokens.fontMono }}>Nature &gt; Birds &gt; Eagle</span> to
-            create a hierarchy — or import a Lightroom keyword list below.
-          </div>
+          <ui.Text tone="muted">No keywords yet</ui.Text>
         ) : (
           <div>
             {rows.map(({ data, hasChildren, expanded: isExpanded }) => (
@@ -261,13 +234,11 @@ export function KeywordTreePanel(): ReactElement {
                   onRenameStart={() => setRenamingKey(data.key)}
                   onRenameEnd={() => setRenamingKey(null)}
                   onOpenMenu={(e, d) => openMenu(e, menuFor(d, false))}
-                  onNotice={say}
                 />
                 {editingKey === data.key && (
                   <NodeEditor
                     data={data}
                     armDelete={armDelete}
-                    onNotice={say}
                     onClose={() => {
                       setEditing(null);
                       setArmDelete(false);
@@ -276,47 +247,38 @@ export function KeywordTreePanel(): ReactElement {
                 )}
               </React.Fragment>
             ))}
-            {rows.length === 0 && !treeIsEmpty && (
-              <div style={{ fontSize: 11, color: ui.tokens.textMuted, padding: "4px 0" }}>
-                No keywords match "{search}"
+            {noMatches && (
+              <div style={{ padding: "4px 0" }}>
+                <ui.Text tone="muted">No keywords match "{search}"</ui.Text>
               </div>
             )}
           </div>
         )}
 
-        {unfiled.length > 0 && (
-          <div>
-            <div
-              title="Keywords on photos in this catalogue that aren't in your tree yet"
-              style={{
-                fontSize: 10,
-                textTransform: "uppercase",
-                letterSpacing: "0.05em",
-                color: ui.tokens.textMuted,
-                margin: "4px 0 2px",
-              }}
-            >
-              Unfiled
+        {shownUnfiled.length > 0 && (
+          <ui.Section
+            title={<span title="Keywords on photos in this catalogue that aren't in your tree yet">Unfiled</span>}
+          >
+            <div>
+              {shownUnfiled.map(({ key, display, count }) => (
+                <TreeRow
+                  key={key}
+                  data={{ node: createNode(display), key, depth: 0, path: [display] }}
+                  hasChildren={false}
+                  expanded={false}
+                  checkState={checkStateOf(targetCounts.get(key) ?? 0, targets.length)}
+                  count={count}
+                  deepCount={count}
+                  filterActive={filterKeys.includes(key)}
+                  renaming={false}
+                  unfiled
+                  onRenameStart={() => {}}
+                  onRenameEnd={() => {}}
+                  onOpenMenu={(e, d) => openMenu(e, menuFor(d, true))}
+                />
+              ))}
             </div>
-            {unfiled.map(({ key, display, count }) => (
-              <TreeRow
-                key={key}
-                data={{ node: createNode(display), key, depth: 0, path: [display] }}
-                hasChildren={false}
-                expanded={false}
-                checkState={checkStateOf(targetCounts.get(key) ?? 0, targets.length)}
-                count={count}
-                deepCount={count}
-                filterActive={filterKeys.includes(key)}
-                renaming={false}
-                unfiled
-                onRenameStart={() => {}}
-                onRenameEnd={() => {}}
-                onOpenMenu={(e, d) => openMenu(e, menuFor(d, true))}
-                onNotice={say}
-              />
-            ))}
-          </div>
+          </ui.Section>
         )}
 
         <ui.Row gap={6} justify="space-between">

@@ -10,15 +10,18 @@ import {
   flushPersist,
   initKeywordStore,
   kw,
+  recentChips,
   renameNodeAction,
+  saveKeywordList,
   targetKeyCounts,
 } from "./store.ts";
 import { createNode, indexTree } from "./model/tree.ts";
-import type { CatalogPhoto, CatalogState, SafelightAPI, StateCreator, StoreHook } from "./safelight";
+import type { StateCreator } from "zustand";
+import type { AppStore, CatalogPhoto, CatalogState, SafelightAPI } from "./safelight";
 
 (globalThis as { window?: typeof globalThis }).window = globalThis;
 
-function makeStore<T>(init: StateCreator<T>): StoreHook<T> {
+function makeStore<T>(init: StateCreator<T>): AppStore<T> {
   let state: T;
   const listeners = new Set<(s: T, p: T) => void>();
   const set = (partial: Partial<T> | ((s: T) => Partial<T>)) => {
@@ -28,7 +31,7 @@ function makeStore<T>(init: StateCreator<T>): StoreHook<T> {
     listeners.forEach((l) => l(state, prev));
   };
   state = init(set, () => state);
-  const hook = (() => state) as StoreHook<T>;
+  const hook = (() => state) as AppStore<T>;
   hook.getState = () => state;
   hook.setState = set;
   hook.subscribe = (l) => {
@@ -70,7 +73,15 @@ const useCatalogStore = makeStore<CatalogState>((set, get) => {
 });
 
 const settings = new Map<string, unknown>();
+const saved: { name: string; text: string }[] = [];
+const saveReply: { result: boolean; fail: boolean } = { result: true, fail: false };
 const api = {
+  files: {
+    saveText: (name: string, text: string): Promise<boolean> => {
+      saved.push({ name, text });
+      return saveReply.fail ? Promise.reject(new Error("disk full")) : Promise.resolve(saveReply.result);
+    },
+  },
   settings: {
     get: <T,>(key: string, fallback: T): T => (settings.has(key) ? (settings.get(key) as T) : fallback),
     set: (key: string, value: unknown) => void settings.set(key, value),
@@ -135,6 +146,7 @@ const treeNames = () => [...indexTree(kw.getState().roots).values()].map((e) => 
   const res = await renameNodeAction("dog", "Hound");
   assert.equal(res.ok, false);
   assert.match(res.message ?? "", /disk full/);
+  assert.equal(res.tone, "warning");
   assert.deepEqual(keywordsOf("p1"), ["Dog"]);
   assert.deepEqual(keywordsOf("p2"), ["Dog", "Sun"]);
   assert.deepEqual(treeNames(), ["Animals", "Dog"]);
@@ -161,6 +173,24 @@ const treeNames = () => [...indexTree(kw.getState().roots).values()].map((e) => 
   assert.ok(keywordsOf("p1").includes("Hound"));
   assert.deepEqual(treeNames(), ["Animals", "Hound"]);
   assert.match(res.message ?? "", /disk full/);
+  assert.equal(res.tone, "warning");
+}
+
+// ── rename merging into an existing keyword reports the merge as information ──
+{
+  reset([photo("p1", ["Pup"])], ["Dog", "Pup"]);
+  const res = await renameNodeAction("pup", "dog");
+  assert.equal(res.ok, true);
+  assert.equal(res.message, 'Merged into "Dog"');
+  assert.equal(res.tone, "info");
+}
+
+// ── rename: a refused name is a warning ───────────────────────────────────────
+{
+  reset([], ["Dog"]);
+  const res = await renameNodeAction("dog", "Bad{brace}");
+  assert.equal(res.ok, false);
+  assert.equal(res.tone, "warning");
 }
 
 // ── delete: removeKeywords rejecting restores the subtree ─────────────────────
@@ -190,6 +220,54 @@ const treeNames = () => [...indexTree(kw.getState().roots).values()].map((e) => 
   assert.equal(checkStateOf(counts.get("cat") ?? 0, 3), "off");
   assert.equal(checkStateOf(3, 3), "on");
   assert.equal(checkStateOf(0, 0), "off");
+}
+
+// ── recent chips follow renames, merges and deletes ──────────────────────────
+{
+  reset([photo("p1", ["Pup"])], ["Dog", "Pup"]);
+  kw.setState({ recent: ["Pup", "Dog"] });
+  await renameNodeAction("pup", "Hound");
+  assert.deepEqual(kw.getState().recent, ["Hound", "Dog"], "a rename renames the chip");
+
+  await renameNodeAction("hound", "dog");
+  assert.deepEqual(kw.getState().recent, ["Dog"], "a merge leaves one chip for the keyword merged into");
+
+  reset([photo("p1", ["Dog"])], ["Dog", "Cat"]);
+  kw.setState({ recent: ["Dog", "Cat", "Animals"] });
+  await deleteNodeAction("dog");
+  assert.deepEqual(kw.getState().recent, ["Cat", "Animals"], "deleting a keyword drops its chip");
+  await deleteNodeAction("animals");
+  assert.deepEqual(kw.getState().recent, [], "deleting a branch drops every chip in it");
+}
+
+// ── chips only offer keywords still in the tree, in the tree's spelling ───────
+{
+  reset([], ["Eagle"]);
+  const { roots } = kw.getState();
+  assert.deepEqual(recentChips(["eagle", "Eag", "Birds", "Animals"], roots), ["Eagle", "Animals"]);
+}
+
+// ── export saves through core's save dialogue, not a page download ───────────
+{
+  reset([], ["Eagle"]);
+  saved.length = 0;
+  assert.equal(await saveKeywordList(), "saved");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, "safelight-keywords.txt");
+  assert.equal(saved[0].text, "Animals\n\tEagle\n");
+
+  saveReply.result = false;
+  assert.equal(await saveKeywordList(), "cancelled");
+
+  saveReply.result = true;
+  saveReply.fail = true;
+  await assert.rejects(saveKeywordList(), /disk full/);
+  saveReply.fail = false;
+
+  kw.setState({ roots: [] });
+  saved.length = 0;
+  assert.equal(await saveKeywordList(), "empty");
+  assert.equal(saved.length, 0, "an empty tree opens no dialogue");
 }
 
 flushPersist();

@@ -6,6 +6,7 @@
 import type { DragEvent, ReactElement } from "react";
 import { React, ui } from "../runtime";
 import type { KeywordNode } from "../model/tree.ts";
+import { countButtonTitle } from "../model/count-wording.ts";
 import {
   applyPaths,
   moveNodeAction,
@@ -39,7 +40,6 @@ export interface TreeRowProps {
   onRenameStart(): void;
   onRenameEnd(): void;
   onOpenMenu(e: { clientX: number; clientY: number }, data: RowData): void;
-  onNotice(text: string): void;
 }
 
 export function TreeRow(props: TreeRowProps): ReactElement {
@@ -77,9 +77,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
             const ids = JSON.parse(photoJson) as string[];
             if (Array.isArray(ids) && ids.length > 0) {
               void applyPaths([[data.node.name]], ids).then(() =>
-                props.onNotice(
-                  `Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`,
-                ),
+                ui.notify(`Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`),
               );
             }
           } catch {
@@ -89,7 +87,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
         }
         const dragged = e.dataTransfer.getData(DND_KEYWORD);
         if (dragged && dragged !== data.key && !moveNodeAction(dragged, data.key)) {
-          props.onNotice("Can't move a keyword into its own branch");
+          ui.notify({ message: "Can't move a keyword into its own branch", tone: "warning" });
         }
       }}
       onMouseEnter={() => setHover(true)}
@@ -116,129 +114,78 @@ export function TreeRow(props: TreeRowProps): ReactElement {
           style={{
             width: 14,
             textAlign: "center",
-            fontSize: 9,
-            color: ui.tokens.textMuted,
             cursor: "pointer",
             userSelect: "none",
             transform: expanded ? "rotate(90deg)" : "none",
           }}
         >
-          ▶
+          <ui.Text size="2xs" tone="muted">
+            ▶
+          </ui.Text>
         </span>
       ) : (
         <span style={{ width: 14 }} />
       )}
 
-      <TriCheck state={checkState} onClick={() => void toggleOnTargets(data.key)} />
+      <ui.Checkbox
+        checked={checkState === "on" ? true : checkState === "mixed" ? "mixed" : false}
+        onChange={() => void toggleOnTargets(data.key)}
+        ariaLabel={data.node.name}
+        title={checkState === "on" ? "Remove from selected photos" : "Apply to selected photos"}
+      />
 
       {props.renaming ? (
-        <RenameInput data={data} onDone={props.onRenameEnd} onNotice={props.onNotice} />
+        <RenameInput data={data} onDone={props.onRenameEnd} />
       ) : (
         <span
           onDoubleClick={props.unfiled ? undefined : () => props.onRenameStart()}
-          title={data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : undefined}
           style={{
             flex: 1,
             minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap",
-            fontSize: 12,
-            color: props.unfiled ? ui.tokens.textSecondary : ui.tokens.textPrimary,
             fontStyle: props.unfiled ? "italic" : "normal",
             userSelect: "none",
           }}
         >
-          {data.node.name}
-          {!data.node.includeOnExport && (
-            <span title="Excluded from export" style={{ color: ui.tokens.textMuted }}>
-              {" "}
-              ⊘
-            </span>
-          )}
+          <ui.Text
+            tone={props.unfiled ? "secondary" : "primary"}
+            truncate
+            title={data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : undefined}
+          >
+            {data.node.name}
+            {!data.node.includeOnExport && (
+              <span title="Excluded from export" style={{ color: ui.tokens.textMuted }}>
+                {" "}
+                ⊘
+              </span>
+            )}
+          </ui.Text>
         </span>
       )}
 
-      <span
+      <ui.Button
+        variant="ghost"
+        size="sm"
+        active={filterActive}
+        title={countButtonTitle(count, deepCount)}
         onClick={(e) => toggleFilterKey(data.key, e.ctrlKey || e.metaKey)}
-        title={
-          (deepCount !== count ? `${count} photos (${deepCount} incl. children) — ` : `${count} photos — `) +
-          "click to filter, Ctrl+click to add to filter"
-        }
-        style={{
-          fontSize: 10,
-          fontFamily: ui.tokens.fontMono,
-          lineHeight: "14px",
-          minWidth: 18,
-          textAlign: "center",
-          borderRadius: 7,
-          padding: "0 4px",
-          cursor: "pointer",
-          userSelect: "none",
-          color: filterActive ? ui.tokens.surface0 : ui.tokens.textMuted,
-          background: filterActive ? ui.tokens.accent : "transparent",
-        }}
       >
         {count}
-      </span>
+      </ui.Button>
 
-      <span
-        onClick={(e) => props.onOpenMenu(e, data)}
+      <ui.Button
+        variant="ghost"
+        size="sm"
         title="Keyword menu"
-        style={{
-          width: 16,
-          textAlign: "center",
-          cursor: "pointer",
-          color: ui.tokens.textMuted,
-          fontSize: 12,
-          userSelect: "none",
-          visibility: hover ? "visible" : "hidden",
-        }}
+        onClick={(e) => props.onOpenMenu(e, data)}
+        style={{ visibility: hover ? "visible" : "hidden" }}
       >
         ⋯
-      </span>
+      </ui.Button>
     </div>
   );
 }
 
-function TriCheck({ state, onClick }: { state: CheckState; onClick(): void }): ReactElement {
-  return (
-    <span
-      onClick={onClick}
-      role="checkbox"
-      aria-checked={state === "on" ? "true" : state === "mixed" ? "mixed" : "false"}
-      title={state === "on" ? "Remove from selected photos" : "Apply to selected photos"}
-      style={{
-        width: 13,
-        height: 13,
-        flexShrink: 0,
-        borderRadius: 3,
-        border: `1px solid ${state === "off" ? ui.tokens.border : ui.tokens.accent}`,
-        background: state === "on" ? ui.tokens.accent : "transparent",
-        color: state === "on" ? ui.tokens.surface0 : ui.tokens.accent,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        fontSize: 9,
-        lineHeight: 1,
-        cursor: "pointer",
-        userSelect: "none",
-      }}
-    >
-      {state === "on" ? "✓" : state === "mixed" ? "–" : ""}
-    </span>
-  );
-}
-
-function RenameInput({
-  data,
-  onDone,
-  onNotice,
-}: {
-  data: RowData;
-  onDone(): void;
-  onNotice(text: string): void;
-}): ReactElement {
+function RenameInput({ data, onDone }: { data: RowData; onDone(): void }): ReactElement {
   const [name, setName] = React.useState(data.node.name);
   const boxRef = React.useRef<HTMLSpanElement | null>(null);
 
@@ -251,7 +198,7 @@ function RenameInput({
   const commit = async () => {
     if (name.trim() && name !== data.node.name) {
       const res = await renameNodeAction(data.key, name);
-      if (res.message) onNotice(res.message);
+      if (res.message) ui.notify({ message: res.message, tone: res.tone });
     }
     onDone();
   };

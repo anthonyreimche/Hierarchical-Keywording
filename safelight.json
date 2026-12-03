@@ -1,8 +1,8 @@
 {
   "id": "com.safelight.hierarchical-keywording",
   "name": "Hierarchical Keywording",
-  "version": "1.0.3",
-  "description": "Hierarchical keywords for your library. Organize keywords in a tree with synonyms and per-keyword export flags, apply them with autocomplete, checkboxes, or drag-and-drop, and filter the grid by any branch (children included). Exchange complete keyword lists with Lightroom via .txt import/export, and let existing hierarchies build themselves from XMP sidecars on import.",
+  "version": "1.0.4",
+  "description": "Hierarchical keywords for your library. Organize keywords in a tree with synonyms and per-keyword export flags, apply them with autocomplete, checkboxes, or drag-and-drop, and filter the grid by any branch (children included). Import and export complete keyword lists as Lightroom keyword-list text files (.txt), and let existing hierarchies build themselves from XMP sidecars on import.",
   "author": "Anthony Reimche <anthonyreimche@gmail.com>",
   "main": "index.js",
   "categories": ["Metadata", "Library"],
@@ -14,10 +14,9 @@
     "tagging",
     "controlled vocabulary",
     "synonyms",
-    "lightroom",
     "dam",
     "metadata"
   ],
   "license": "MIT",
-  "minAppVersion": "3.2.0"
+  "minAppVersion": "3.2.9"
 }

@@ -348,6 +348,7 @@ function serializeLrText(roots) {
 //#endregion
 //#region src/store.ts
 const SETTING_TAG_ANCESTORS = "tagAncestors";
+const SETTING_APPLY_TAKEN_SUGGESTION = "applyTakenSuggestion";
 const SETTING_TREE = "tree";
 const SETTING_PANEL_UI = "panelUi";
 const PERSIST_DELAY_MS = 300;
@@ -448,6 +449,22 @@ function pushRecent(names) {
 		return { recent: [...names, ...s.recent.filter((r) => !names.some((n) => keyOf(n) === keyOf(r)))].slice(0, RECENT_LIMIT) };
 	});
 	persistPanelUi();
+}
+/** The recent keywords still in the tree, in the tree's spelling: a chip for a
+*  keyword deleted or merged elsewhere (another window, an older session)
+*  would otherwise recreate it at the top level. */
+function recentChips(recent, roots) {
+	const index = indexTree(roots);
+	const chips = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (const name of recent) {
+		const key = keyOf(name);
+		const entry = index.get(key);
+		if (!entry || seen.has(key)) continue;
+		seen.add(key);
+		chips.push(entry.node.name);
+	}
+	return chips;
 }
 /** Ensure every path exists, then tag the target photos with the leaves. */
 async function applyPaths(paths, ids = targetIds()) {
@@ -558,11 +575,13 @@ async function renameNodeAction(key, newName) {
 	const res = renameNode(roots, key, newName);
 	if (res.kind === "invalid") return {
 		ok: false,
-		message: res.reason
+		message: res.reason,
+		tone: "warning"
 	};
 	if (res.kind === "missing") return {
 		ok: false,
-		message: "Keyword no longer exists"
+		message: "Keyword no longer exists",
+		tone: "warning"
 	};
 	const finalName = res.kind === "merged" ? res.into : indexTree(roots).get(keyOf(normalizeKeywordName(newName)))?.node.name;
 	let warning = null;
@@ -574,7 +593,8 @@ async function renameNodeAction(key, newName) {
 			restoreTree(snapshot);
 			return {
 				ok: false,
-				message: `Couldn't rename "${oldName}": ${String(err)}`
+				message: `Couldn't rename "${oldName}": ${String(err)}`,
+				tone: "warning"
 			};
 		}
 		const stale = before.variants.filter((v) => v !== finalName);
@@ -586,6 +606,7 @@ async function renameNodeAction(key, newName) {
 	}
 	const newKey = finalName ? keyOf(finalName) : key;
 	kw.setState((s) => ({
+		recent: recentChips(s.recent.map((r) => keyOf(r) === key && finalName ? finalName : r), s.roots),
 		expanded: s.expanded.map((k) => k === key ? newKey : k),
 		filterKeys: s.filterKeys.map((k) => k === key ? newKey : k),
 		editingKey: s.editingKey === key ? newKey : s.editingKey
@@ -595,7 +616,8 @@ async function renameNodeAction(key, newName) {
 	bump();
 	return {
 		ok: true,
-		message: warning ?? (res.kind === "merged" ? `Merged into "${res.into}"` : null)
+		message: warning ?? (res.kind === "merged" ? `Merged into "${res.into}"` : null),
+		tone: warning ? "warning" : "info"
 	};
 }
 function previewDelete(key) {
@@ -627,6 +649,7 @@ async function deleteNodeAction(key) {
 		return `Couldn't delete "${names[0]}": ${String(err)}`;
 	}
 	kw.setState((s) => ({
+		recent: s.recent.filter((r) => !keys.has(keyOf(r))),
 		filterKeys: s.filterKeys.filter((k) => !keys.has(k)),
 		expanded: s.expanded.filter((k) => !keys.has(k)),
 		editingKey: s.editingKey && keys.has(s.editingKey) ? null : s.editingKey
@@ -729,6 +752,13 @@ function importLrText(text) {
 function exportLrText() {
 	return serializeLrText(kw.getState().roots);
 }
+/** Save the tree as a keyword-list file where the person chooses. Rejects when
+*  the write fails. */
+async function saveKeywordList() {
+	const text = exportLrText();
+	if (!text) return "empty";
+	return await api.files.saveText("safelight-keywords.txt", text) ? "saved" : "cancelled";
+}
 /** Batch hierarchy learning during imports: paths queue up and fold into the
 *  tree once per debounce window, so a thousand-photo scan persists a handful
 *  of times instead of a thousand. */
@@ -801,6 +831,19 @@ async function readSidecarKeywords(dir, imageFilename) {
 	}
 }
 //#endregion
+//#region src/model/search.ts
+function searchNeedle(search) {
+	return search.trim().toLowerCase();
+}
+function matchesSearch(name, synonyms, needle) {
+	return name.toLowerCase().includes(needle) || synonyms.some((s) => s.toLowerCase().includes(needle));
+}
+function unfiledMatching(unfiled, search) {
+	const needle = searchNeedle(search);
+	if (!needle) return unfiled;
+	return unfiled.filter((u) => matchesSearch(u.display, [], needle));
+}
+//#endregion
 //#region src/model/paths.ts
 function parseEntry(raw) {
 	const paths = [];
@@ -820,6 +863,35 @@ function parseEntry(raw) {
 		paths,
 		errors
 	};
+}
+function currentTerm(text) {
+	return text.slice(text.lastIndexOf(",") + 1).trim();
+}
+function suggestKeywords(term, vocabulary) {
+	if (term.length === 0) return [];
+	const needle = term.toLowerCase();
+	const starts = [];
+	const contains = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (const { match, insert, context } of vocabulary) {
+		const hay = match.toLowerCase();
+		if (hay === needle || seen.has(keyOf(insert))) continue;
+		if (hay.startsWith(needle)) starts.push({
+			value: insert,
+			context
+		});
+		else if (hay.includes(needle)) contains.push({
+			value: insert,
+			context
+		});
+		else continue;
+		seen.add(keyOf(insert));
+	}
+	return [...starts, ...contains].slice(0, 8);
+}
+function withTermReplaced(text, insert) {
+	const head = text.slice(0, text.lastIndexOf(",") + 1);
+	return head.length ? `${head} ${insert}` : insert;
 }
 //#endregion
 //#region src/ui/hooks.ts
@@ -896,15 +968,12 @@ function useEntryFocus(focus) {
 }
 //#endregion
 //#region src/ui/EntryField.tsx
-const MAX_SUGGESTIONS = 8;
-function EntryField({ onNotice }) {
+function EntryField() {
 	const revision = kw((s) => s.revision);
-	const recent = kw((s) => s.recent);
+	const recentNames = kw((s) => s.recent);
 	const targets = useTargetPhotos();
 	const counts = useKeywordCounts();
 	const [value, setValue] = React.useState("");
-	const [openList, setOpenList] = React.useState(false);
-	const [hi, setHi] = React.useState(0);
 	const boxRef = React.useRef(null);
 	useEntryFocus(React.useCallback(() => {
 		boxRef.current?.querySelector("input")?.focus();
@@ -932,196 +1001,115 @@ function EntryField({ onNotice }) {
 		});
 		return entries;
 	}, [revision, counts]);
-	const term = value.slice(value.lastIndexOf(",") + 1).trim();
-	const suggestions = React.useMemo(() => {
-		if (term.length === 0) return [];
-		const needle = term.toLowerCase();
-		const starts = [];
-		const contains = [];
-		const seen = /* @__PURE__ */ new Set();
-		for (const { match, insert, context } of vocabulary) {
-			const hay = match.toLowerCase();
-			if (hay === needle || seen.has(keyOf(insert))) continue;
-			if (hay.startsWith(needle)) starts.push({
-				insert,
-				context
-			});
-			else if (hay.includes(needle)) contains.push({
-				insert,
-				context
-			});
-			else continue;
-			seen.add(keyOf(insert));
-		}
-		return [...starts, ...contains].slice(0, MAX_SUGGESTIONS);
-	}, [term, vocabulary]);
-	React.useEffect(() => setHi(0), [term]);
-	const acceptSuggestion = (s) => {
-		const head = value.slice(0, value.lastIndexOf(",") + 1);
-		const next = head.length ? `${head} ${s.insert}` : s.insert;
-		setValue(next);
-		setOpenList(false);
-		return next;
-	};
+	const recent = React.useMemo(() => {
+		return recentChips(recentNames, kw.getState().roots);
+	}, [revision, recentNames]);
+	const term = currentTerm(value);
+	const suggestions = React.useMemo(() => suggestKeywords(term, vocabulary), [term, vocabulary]);
 	const apply = async (raw) => {
 		const { paths, errors } = parseEntry(raw);
 		if (paths.length === 0 && errors.length === 0) return;
 		const result = await applyPaths(paths);
 		const problems = [...errors, ...result.errors];
 		if (problems.length > 0) {
-			onNotice({
-				tone: "warn",
-				text: problems[0]
+			ui.notify({
+				message: problems[0],
+				tone: "warning"
 			});
 			return;
 		}
 		setValue("");
-		setOpenList(false);
-		if (result.applied.length > 0) onNotice({
-			tone: "info",
-			text: targets.length > 1 ? `Applied ${result.applied.length} keyword${result.applied.length > 1 ? "s" : ""} to ${targets.length} photos` : `Applied ${result.applied.join(", ")}`
-		});
-		else if (result.created.length > 0) onNotice({
-			tone: "info",
-			text: `Created ${result.created.join(", ")} (no photo selected)`
-		});
+		if (result.applied.length > 0) ui.notify(targets.length > 1 ? `Applied ${result.applied.length} keyword${result.applied.length > 1 ? "s" : ""} to ${targets.length} photos` : `Applied ${result.applied.join(", ")}`);
+		else if (result.created.length > 0) ui.notify(`Created ${result.created.join(", ")} (no photo selected)`);
 	};
-	return /* @__PURE__ */ React.createElement("div", {
-		ref: boxRef,
-		style: { position: "relative" }
-	}, /* @__PURE__ */ React.createElement(ui.TextInput, {
+	const takeSuggestion = (insert) => {
+		const next = withTermReplaced(value, insert);
+		setValue(next);
+		if (api.settings.get("applyTakenSuggestion", true)) apply(next);
+	};
+	return /* @__PURE__ */ React.createElement("div", { ref: boxRef }, /* @__PURE__ */ React.createElement(ui.TextInput, {
 		value,
-		onChange: (v) => {
-			setValue(v);
-			setOpenList(true);
-		},
+		onChange: setValue,
+		suggestions,
+		onAccept: takeSuggestion,
 		placeholder: targets.length > 1 ? `Add keywords to ${targets.length} photos…` : "Add keywords…",
+		title: "Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy",
 		onKeyDown: (e) => {
-			if (e.key === "ArrowDown" && suggestions.length > 0) {
+			if (e.key === "Enter") {
 				e.preventDefault();
 				e.stopPropagation();
-				setOpenList(true);
-				setHi((h) => (h + 1) % suggestions.length);
-			} else if (e.key === "ArrowUp" && suggestions.length > 0) {
-				e.preventDefault();
-				e.stopPropagation();
-				setHi((h) => (h + suggestions.length - 1) % suggestions.length);
-			} else if (e.key === "Tab" && openList && suggestions[hi]) {
-				e.preventDefault();
-				e.stopPropagation();
-				acceptSuggestion(suggestions[hi]);
-			} else if (e.key === "Enter") {
-				e.preventDefault();
-				e.stopPropagation();
-				const raw = openList && suggestions[hi] ? acceptSuggestion(suggestions[hi]) : value;
-				apply(raw);
-			} else if (e.key === "Escape" && openList) {
-				e.stopPropagation();
-				setOpenList(false);
+				apply(value);
 			}
-		},
-		onBlur: () => window.setTimeout(() => setOpenList(false), 120)
-	}), openList && suggestions.length > 0 && /* @__PURE__ */ React.createElement("div", { style: {
-		position: "absolute",
-		top: "100%",
-		left: 0,
-		right: 0,
-		marginTop: 2,
-		zIndex: 50,
-		background: ui.tokens.surface1,
-		border: `1px solid ${ui.tokens.border}`,
-		borderRadius: 6,
-		overflow: "hidden",
-		boxShadow: "0 6px 20px rgba(0,0,0,0.35)"
-	} }, suggestions.map((s, i) => /* @__PURE__ */ React.createElement("div", {
-		key: `${s.insert}:${s.context}`,
-		onMouseDown: (e) => {
-			e.preventDefault();
-			apply(acceptSuggestion(s));
-		},
-		onMouseEnter: () => setHi(i),
-		style: {
-			display: "flex",
-			gap: 8,
-			alignItems: "baseline",
-			padding: "4px 8px",
-			fontSize: 12,
-			cursor: "pointer",
-			background: i === hi ? ui.tokens.surface2 : "transparent"
 		}
-	}, /* @__PURE__ */ React.createElement("span", { style: { color: ui.tokens.textPrimary } }, s.insert), /* @__PURE__ */ React.createElement("span", { style: {
-		color: ui.tokens.textMuted,
-		fontSize: 10,
-		overflow: "hidden",
-		textOverflow: "ellipsis",
-		whiteSpace: "nowrap"
-	} }, s.context)))), recent.length > 0 && /* @__PURE__ */ React.createElement(ui.Row, {
+	}), recent.length > 0 && /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 4,
 		wrap: true,
 		style: { marginTop: 6 }
-	}, recent.map((name) => /* @__PURE__ */ React.createElement("button", {
+	}, recent.map((name) => /* @__PURE__ */ React.createElement(ui.Button, {
 		key: name,
+		variant: "secondary",
+		size: "sm",
 		title: `Apply "${name}"`,
-		onClick: () => void applyPaths([[name]]),
-		style: {
-			border: `1px solid ${ui.tokens.borderSubtle}`,
-			background: ui.tokens.surface2,
-			color: ui.tokens.textSecondary,
-			borderRadius: 10,
-			fontSize: 10,
-			lineHeight: "16px",
-			padding: "0 7px",
-			cursor: "pointer"
-		}
+		onClick: () => void applyPaths([[name]])
 	}, name))));
 }
 //#endregion
+//#region src/model/delete-wording.ts
+function deletePreviewWording({ keywordCount, photoCount }) {
+	const single = keywordCount === 1;
+	return {
+		keywords: `${keywordCount} keyword${single ? "" : "s"}`,
+		photos: `${photoCount} photo${photoCount === 1 ? "" : "s"}`,
+		removes: `and removes ${single ? "its" : "their"} tags from`,
+		untagged: `(no photos are tagged with ${single ? "it" : "them"}).`
+	};
+}
+//#endregion
+//#region src/model/parent-choices.ts
+function parentChoices(roots, key) {
+	const index = indexTree(roots);
+	const entry = index.get(key);
+	const inBranch = new Set(entry ? collectNames(entry.node).map(keyOf) : [key]);
+	const options = [{
+		value: "",
+		label: "(top level)"
+	}];
+	const others = [...index.entries()].filter(([k]) => !inBranch.has(k)).sort((a, b) => a[1].path.join("\0").localeCompare(b[1].path.join("\0")));
+	for (const [k, other] of others) options.push({
+		value: k,
+		label: other.path.join(" > ")
+	});
+	return {
+		value: entry?.parent ? keyOf(entry.parent.name) : "",
+		options
+	};
+}
+//#endregion
 //#region src/ui/NodeEditor.tsx
-function NodeEditor({ data, armDelete, onNotice, onClose }) {
+function NodeEditor({ data, armDelete, onClose }) {
 	const { node, key } = data;
 	const [synText, setSynText] = React.useState(node.synonyms.join(", "));
 	const [confirming, setConfirming] = React.useState(armDelete);
-	const parentOptions = React.useMemo(() => {
-		const index = indexTree(kw.getState().roots);
-		const inBranch = new Set(collectNames(node).map(keyOf));
-		const options = [{
-			value: "",
-			label: "(top level)"
-		}];
-		const entries = [...index.entries()].filter(([k]) => !inBranch.has(k)).sort((a, b) => a[1].path.join("\0").localeCompare(b[1].path.join("\0")));
-		for (const [k, entry] of entries) options.push({
-			value: k,
-			label: entry.path.join(" > ")
-		});
-		return options;
-	}, [node]);
-	const parentKey = React.useMemo(() => {
-		const entry = indexTree(kw.getState().roots).get(key);
-		return entry?.parent ? keyOf(entry.parent.name) : "";
-	}, [key]);
+	const revision = kw((s) => s.revision);
+	const parent = React.useMemo(() => parentChoices(kw.getState().roots, key), [revision, key]);
 	const commitSynonyms = () => {
 		const parts = synText.split(",").map(normalizeKeywordName).filter((s) => s.length > 0);
 		const bad = parts.find((s) => nameProblem(s));
 		if (bad) {
-			onNotice(`Synonym "${bad}": ${nameProblem(bad)}`);
+			ui.notify({
+				message: `Synonym "${bad}": ${nameProblem(bad)}`,
+				tone: "warning"
+			});
 			return;
 		}
 		setSynonyms(key, parts);
 	};
 	const preview = confirming ? previewDelete(key) : null;
-	return /* @__PURE__ */ React.createElement("div", { style: {
-		margin: `2px 4px 6px ${data.depth * 14 + 19}px`,
-		padding: 8,
-		background: ui.tokens.surface1,
-		border: `1px solid ${ui.tokens.borderSubtle}`,
-		borderRadius: 6
-	} }, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(ui.Field, {
-		label: "Synonyms",
-		hint: "Comma-separated; matched by autocomplete and search."
-	}, /* @__PURE__ */ React.createElement(ui.TextInput, {
+	const wording = preview ? deletePreviewWording(preview) : null;
+	return /* @__PURE__ */ React.createElement("div", { style: { margin: `2px 4px 6px ${data.depth * 14 + 19}px` } }, /* @__PURE__ */ React.createElement(ui.Card, null, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(ui.Field, { label: "Synonyms" }, /* @__PURE__ */ React.createElement(ui.TextInput, {
 		value: synText,
 		onChange: setSynText,
-		placeholder: "e.g. raptor, bird of prey",
+		title: "Comma-separated; matched by autocomplete and search",
 		onBlur: commitSynonyms,
 		onKeyDown: (e) => {
 			if (e.key === "Enter") {
@@ -1143,22 +1131,24 @@ function NodeEditor({ data, armDelete, onNotice, onClose }) {
 		onChange: (v) => setFlag(key, "exportSynonyms", v),
 		label: "Export synonyms"
 	}), /* @__PURE__ */ React.createElement(ui.Field, { label: "Parent" }, /* @__PURE__ */ React.createElement(ui.Select, {
-		value: parentKey,
+		value: parent.value,
 		onChange: (v) => {
-			if (!moveNodeAction(key, v === "" ? null : v)) onNotice("Can't move a keyword into its own branch");
+			if (!moveNodeAction(key, v === "" ? null : v)) ui.notify({
+				message: "Can't move a keyword into its own branch",
+				tone: "warning"
+			});
 		},
-		options: parentOptions,
+		options: parent.options,
 		ariaLabel: "Parent keyword"
-	})), confirming && preview ? /* @__PURE__ */ React.createElement(ui.Stack, { gap: 6 }, /* @__PURE__ */ React.createElement("div", { style: {
-		fontSize: 11,
-		lineHeight: 1.5,
-		color: ui.tokens.textSecondary
-	} }, "Deletes", " ", /* @__PURE__ */ React.createElement("strong", null, preview.keywordCount, " keyword", preview.keywordCount !== 1 ? "s" : ""), " ", preview.photoCount > 0 ? /* @__PURE__ */ React.createElement(React.Fragment, null, "and removes their tags from", " ", /* @__PURE__ */ React.createElement("strong", null, preview.photoCount, " photo", preview.photoCount !== 1 ? "s" : ""), ".") : "(no photos are tagged with them)."), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
+	})), confirming && preview && wording ? /* @__PURE__ */ React.createElement(ui.Stack, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, "Deletes ", /* @__PURE__ */ React.createElement("strong", null, wording.keywords), " ", preview.photoCount > 0 ? /* @__PURE__ */ React.createElement(React.Fragment, null, wording.removes, " ", /* @__PURE__ */ React.createElement("strong", null, wording.photos), ".") : wording.untagged), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "danger",
 		size: "sm",
 		onClick: () => {
 			deleteNodeAction(key).then((message) => {
-				if (message) onNotice(message);
+				if (message) ui.notify({
+					message,
+					tone: "warning"
+				});
 				onClose();
 			});
 		}
@@ -1177,7 +1167,13 @@ function NodeEditor({ data, armDelete, onNotice, onClose }) {
 		variant: "secondary",
 		size: "sm",
 		onClick: onClose
-	}, "Done"))));
+	}, "Done")))));
+}
+//#endregion
+//#region src/model/count-wording.ts
+function countButtonTitle(count, deepCount) {
+	const photos = `${count} photo${count === 1 ? "" : "s"}`;
+	return `${deepCount !== count ? `${photos} (${deepCount} incl. children)` : photos} — click to filter, Ctrl+click to add to filter`;
 }
 //#endregion
 //#region src/ui/TreeRow.tsx
@@ -1211,12 +1207,15 @@ function TreeRow(props) {
 			if (photoJson) {
 				try {
 					const ids = JSON.parse(photoJson);
-					if (Array.isArray(ids) && ids.length > 0) applyPaths([[data.node.name]], ids).then(() => props.onNotice(`Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`));
+					if (Array.isArray(ids) && ids.length > 0) applyPaths([[data.node.name]], ids).then(() => ui.notify(`Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`));
 				} catch {}
 				return;
 			}
 			const dragged = e.dataTransfer.getData(DND_KEYWORD);
-			if (dragged && dragged !== data.key && !moveNodeAction(dragged, data.key)) props.onNotice("Can't move a keyword into its own branch");
+			if (dragged && dragged !== data.key && !moveNodeAction(dragged, data.key)) ui.notify({
+				message: "Can't move a keyword into its own branch",
+				tone: "warning"
+			});
 		},
 		onMouseEnter: () => setHover(true),
 		onMouseLeave: () => setHover(false),
@@ -1240,91 +1239,51 @@ function TreeRow(props) {
 		style: {
 			width: 14,
 			textAlign: "center",
-			fontSize: 9,
-			color: ui.tokens.textMuted,
 			cursor: "pointer",
 			userSelect: "none",
 			transform: expanded ? "rotate(90deg)" : "none"
 		}
-	}, "▶") : /* @__PURE__ */ React.createElement("span", { style: { width: 14 } }), /* @__PURE__ */ React.createElement(TriCheck, {
-		state: checkState,
-		onClick: () => void toggleOnTargets(data.key)
+	}, /* @__PURE__ */ React.createElement(ui.Text, {
+		size: "2xs",
+		tone: "muted"
+	}, "▶")) : /* @__PURE__ */ React.createElement("span", { style: { width: 14 } }), /* @__PURE__ */ React.createElement(ui.Checkbox, {
+		checked: checkState === "on" ? true : checkState === "mixed" ? "mixed" : false,
+		onChange: () => void toggleOnTargets(data.key),
+		ariaLabel: data.node.name,
+		title: checkState === "on" ? "Remove from selected photos" : "Apply to selected photos"
 	}), props.renaming ? /* @__PURE__ */ React.createElement(RenameInput, {
 		data,
-		onDone: props.onRenameEnd,
-		onNotice: props.onNotice
+		onDone: props.onRenameEnd
 	}) : /* @__PURE__ */ React.createElement("span", {
 		onDoubleClick: props.unfiled ? void 0 : () => props.onRenameStart(),
-		title: data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : void 0,
 		style: {
 			flex: 1,
 			minWidth: 0,
-			overflow: "hidden",
-			textOverflow: "ellipsis",
-			whiteSpace: "nowrap",
-			fontSize: 12,
-			color: props.unfiled ? ui.tokens.textSecondary : ui.tokens.textPrimary,
 			fontStyle: props.unfiled ? "italic" : "normal",
 			userSelect: "none"
 		}
+	}, /* @__PURE__ */ React.createElement(ui.Text, {
+		tone: props.unfiled ? "secondary" : "primary",
+		truncate: true,
+		title: data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : void 0
 	}, data.node.name, !data.node.includeOnExport && /* @__PURE__ */ React.createElement("span", {
 		title: "Excluded from export",
 		style: { color: ui.tokens.textMuted }
-	}, " ", "⊘")), /* @__PURE__ */ React.createElement("span", {
-		onClick: (e) => toggleFilterKey(data.key, e.ctrlKey || e.metaKey),
-		title: (deepCount !== count ? `${count} photos (${deepCount} incl. children) — ` : `${count} photos — `) + "click to filter, Ctrl+click to add to filter",
-		style: {
-			fontSize: 10,
-			fontFamily: ui.tokens.fontMono,
-			lineHeight: "14px",
-			minWidth: 18,
-			textAlign: "center",
-			borderRadius: 7,
-			padding: "0 4px",
-			cursor: "pointer",
-			userSelect: "none",
-			color: filterActive ? ui.tokens.surface0 : ui.tokens.textMuted,
-			background: filterActive ? ui.tokens.accent : "transparent"
-		}
-	}, count), /* @__PURE__ */ React.createElement("span", {
-		onClick: (e) => props.onOpenMenu(e, data),
+	}, " ", "⊘"))), /* @__PURE__ */ React.createElement(ui.Button, {
+		variant: "ghost",
+		size: "sm",
+		active: filterActive,
+		title: countButtonTitle(count, deepCount),
+		onClick: (e) => toggleFilterKey(data.key, e.ctrlKey || e.metaKey)
+	}, count), /* @__PURE__ */ React.createElement(ui.Button, {
+		variant: "ghost",
+		size: "sm",
 		title: "Keyword menu",
-		style: {
-			width: 16,
-			textAlign: "center",
-			cursor: "pointer",
-			color: ui.tokens.textMuted,
-			fontSize: 12,
-			userSelect: "none",
-			visibility: hover ? "visible" : "hidden"
-		}
+		onClick: (e) => props.onOpenMenu(e, data),
+		style: { visibility: hover ? "visible" : "hidden" }
 	}, "⋯"));
 }
-function TriCheck({ state, onClick }) {
-	return /* @__PURE__ */ React.createElement("span", {
-		onClick,
-		role: "checkbox",
-		"aria-checked": state === "on" ? "true" : state === "mixed" ? "mixed" : "false",
-		title: state === "on" ? "Remove from selected photos" : "Apply to selected photos",
-		style: {
-			width: 13,
-			height: 13,
-			flexShrink: 0,
-			borderRadius: 3,
-			border: `1px solid ${state === "off" ? ui.tokens.border : ui.tokens.accent}`,
-			background: state === "on" ? ui.tokens.accent : "transparent",
-			color: state === "on" ? ui.tokens.surface0 : ui.tokens.accent,
-			display: "inline-flex",
-			alignItems: "center",
-			justifyContent: "center",
-			fontSize: 9,
-			lineHeight: 1,
-			cursor: "pointer",
-			userSelect: "none"
-		}
-	}, state === "on" ? "✓" : state === "mixed" ? "–" : "");
-}
-function RenameInput({ data, onDone, onNotice }) {
+function RenameInput({ data, onDone }) {
 	const [name, setName] = React.useState(data.node.name);
 	const boxRef = React.useRef(null);
 	React.useEffect(() => {
@@ -1335,7 +1294,10 @@ function RenameInput({ data, onDone, onNotice }) {
 	const commit = async () => {
 		if (name.trim() && name !== data.node.name) {
 			const res = await renameNodeAction(data.key, name);
-			if (res.message) onNotice(res.message);
+			if (res.message) ui.notify({
+				message: res.message,
+				tone: res.tone
+			});
 		}
 		onDone();
 	};
@@ -1386,7 +1348,6 @@ function useMenu() {
 }
 //#endregion
 //#region src/ui/KeywordTreePanel.tsx
-const NOTICE_MS = 6e3;
 function KeywordTreePanel() {
 	const revision = kw((s) => s.revision);
 	const expanded = kw((s) => s.expanded);
@@ -1395,21 +1356,11 @@ function KeywordTreePanel() {
 	const targets = useTargetPhotos();
 	const counts = useKeywordCounts();
 	const targetCounts = React.useMemo(() => targetKeyCounts(targets), [targets]);
-	const [notice, setNotice] = React.useState(null);
 	const [search, setSearch] = React.useState("");
 	const [renamingKey, setRenamingKey] = React.useState(null);
 	const [armDelete, setArmDelete] = React.useState(false);
 	const { menu, openMenu } = useMenu();
 	const fileRef = React.useRef(null);
-	React.useEffect(() => {
-		if (!notice) return;
-		const t = window.setTimeout(() => setNotice(null), NOTICE_MS);
-		return () => window.clearTimeout(t);
-	}, [notice]);
-	const say = React.useCallback((text) => setNotice({
-		tone: "info",
-		text
-	}), []);
 	const { rows, deepCounts } = React.useMemo(() => {
 		const roots = kw.getState().roots;
 		const deep = /* @__PURE__ */ new Map();
@@ -1420,14 +1371,14 @@ function KeywordTreePanel() {
 			return total;
 		};
 		for (const root of roots) sumDeep(root);
-		const needle = search.trim().toLowerCase();
+		const needle = searchNeedle(search);
 		let visibleKeys = null;
 		if (needle) {
 			visibleKeys = /* @__PURE__ */ new Set();
 			const walk = (nodes, ancestors) => {
 				for (const node of nodes) {
 					const key = keyOf(node.name);
-					if (node.name.toLowerCase().includes(needle) || node.synonyms.some((s) => s.toLowerCase().includes(needle))) {
+					if (matchesSearch(node.name, node.synonyms, needle)) {
 						visibleKeys.add(key);
 						for (const a of ancestors) visibleKeys.add(a);
 					}
@@ -1476,6 +1427,9 @@ function KeywordTreePanel() {
 			count
 		}));
 	}, [revision, counts]);
+	const activeSearch = treeIsEmpty ? "" : search;
+	const shownUnfiled = React.useMemo(() => unfiledMatching(unfiled, activeSearch), [unfiled, activeSearch]);
+	const noMatches = searchNeedle(activeSearch) !== "" && rows.length === 0 && shownUnfiled.length === 0;
 	const menuFor = (data, isUnfiled) => {
 		const name = data.node.name;
 		const haveTargets = targetIds().length > 0;
@@ -1484,7 +1438,7 @@ function KeywordTreePanel() {
 				label: "Add to keyword tree",
 				onClick: () => {
 					addRootKeyword(name);
-					say(`Added "${name}" to the tree`);
+					ui.notify(`Added "${name}" to the tree`);
 				}
 			},
 			{
@@ -1494,7 +1448,7 @@ function KeywordTreePanel() {
 			{
 				label: "Remove from selection",
 				disabled: !haveTargets,
-				onClick: () => void removeFromTargets(data.key).then(() => say(`Removed "${name}"`))
+				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`))
 			}
 		];
 		return [
@@ -1516,12 +1470,12 @@ function KeywordTreePanel() {
 			{
 				label: "Apply to selection",
 				disabled: !haveTargets,
-				onClick: () => void applyPaths([[name]]).then(() => say(`Applied "${name}"`))
+				onClick: () => void applyPaths([[name]]).then(() => ui.notify(`Applied "${name}"`))
 			},
 			{
 				label: "Remove from selection",
 				disabled: !haveTargets,
-				onClick: () => void removeFromTargets(data.key).then(() => say(`Removed "${name}"`))
+				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`))
 			},
 			{
 				label: "Filter by this",
@@ -1540,33 +1494,30 @@ function KeywordTreePanel() {
 	const onImportFile = async (file) => {
 		const { stats, parsed } = importLrText(await file.text());
 		if (parsed.keywordCount === 0) {
-			setNotice({
-				tone: "warn",
-				text: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?"
+			ui.notify({
+				message: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?",
+				tone: "warning"
 			});
 			return;
 		}
 		const skipped = parsed.errors.length ? ` — ${parsed.errors.length} line(s) skipped` : "";
-		setNotice({
-			tone: parsed.errors.length ? "warn" : "info",
-			text: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`
+		ui.notify({
+			message: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`,
+			tone: parsed.errors.length ? "warning" : "info"
 		});
 	};
 	const onExport = () => {
-		const text = exportLrText();
-		if (!text) {
-			setNotice({
-				tone: "warn",
-				text: "The keyword tree is empty"
+		saveKeywordList().then((outcome) => {
+			if (outcome === "empty") ui.notify({
+				message: "The keyword tree is empty",
+				tone: "warning"
 			});
-			return;
-		}
-		const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-		const a = document.createElement("a");
-		a.href = url;
-		a.download = "safelight-keywords.txt";
-		a.click();
-		URL.revokeObjectURL(url);
+		}, (err) => {
+			ui.notify({
+				message: `Couldn't save the keyword list: ${err instanceof Error ? err.message : String(err)}`,
+				tone: "warning"
+			});
+		});
 	};
 	return /* @__PURE__ */ React.createElement("div", {
 		style: { padding: 10 },
@@ -1583,19 +1534,10 @@ function KeywordTreePanel() {
 				moveNodeAction(dragged, null);
 			}
 		}
-	}, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(EntryField, { onNotice: setNotice }), notice && /* @__PURE__ */ React.createElement("div", { style: {
-		borderLeft: `2px solid ${notice.tone === "warn" ? ui.tokens.rating : ui.tokens.accent}`,
-		paddingLeft: 8,
-		fontSize: 11,
-		lineHeight: 1.5,
-		color: ui.tokens.textSecondary
-	} }, notice.text), filterKeys.length > 0 && /* @__PURE__ */ React.createElement(ui.Row, {
+	}, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(EntryField, null), filterKeys.length > 0 && /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 6,
 		align: "center"
-	}, /* @__PURE__ */ React.createElement("span", { style: {
-		fontSize: 11,
-		color: ui.tokens.textSecondary
-	} }, "Filtering by ", filterKeys.length, " keyword", filterKeys.length > 1 ? "s" : ""), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, "Filtering by ", filterKeys.length, " keyword", filterKeys.length > 1 ? "s" : ""), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		onClick: clearFilter
@@ -1603,11 +1545,7 @@ function KeywordTreePanel() {
 		value: search,
 		onChange: setSearch,
 		placeholder: "Search keywords…"
-	}), treeIsEmpty && unfiled.length === 0 ? /* @__PURE__ */ React.createElement("div", { style: {
-		fontSize: 11,
-		lineHeight: 1.5,
-		color: ui.tokens.textMuted
-	} }, "No keywords yet. Type above to tag the selected photos — use", " ", /* @__PURE__ */ React.createElement("span", { style: { fontFamily: ui.tokens.fontMono } }, "Nature > Birds > Eagle"), " to create a hierarchy — or import a Lightroom keyword list below.") : /* @__PURE__ */ React.createElement("div", null, rows.map(({ data, hasChildren, expanded: isExpanded }) => /* @__PURE__ */ React.createElement(React.Fragment, { key: data.key }, /* @__PURE__ */ React.createElement(TreeRow, {
+	}), treeIsEmpty && unfiled.length === 0 ? /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, "No keywords yet") : /* @__PURE__ */ React.createElement("div", null, rows.map(({ data, hasChildren, expanded: isExpanded }) => /* @__PURE__ */ React.createElement(React.Fragment, { key: data.key }, /* @__PURE__ */ React.createElement(TreeRow, {
 		data,
 		hasChildren,
 		expanded: isExpanded,
@@ -1618,30 +1556,15 @@ function KeywordTreePanel() {
 		renaming: renamingKey === data.key,
 		onRenameStart: () => setRenamingKey(data.key),
 		onRenameEnd: () => setRenamingKey(null),
-		onOpenMenu: (e, d) => openMenu(e, menuFor(d, false)),
-		onNotice: say
+		onOpenMenu: (e, d) => openMenu(e, menuFor(d, false))
 	}), editingKey === data.key && /* @__PURE__ */ React.createElement(NodeEditor, {
 		data,
 		armDelete,
-		onNotice: say,
 		onClose: () => {
 			setEditing(null);
 			setArmDelete(false);
 		}
-	}))), rows.length === 0 && !treeIsEmpty && /* @__PURE__ */ React.createElement("div", { style: {
-		fontSize: 11,
-		color: ui.tokens.textMuted,
-		padding: "4px 0"
-	} }, "No keywords match \"", search, "\"")), unfiled.length > 0 && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", {
-		title: "Keywords on photos in this catalogue that aren't in your tree yet",
-		style: {
-			fontSize: 10,
-			textTransform: "uppercase",
-			letterSpacing: "0.05em",
-			color: ui.tokens.textMuted,
-			margin: "4px 0 2px"
-		}
-	}, "Unfiled"), unfiled.map(({ key, display, count }) => /* @__PURE__ */ React.createElement(TreeRow, {
+	}))), noMatches && /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 0" } }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, "No keywords match \"", search, "\""))), shownUnfiled.length > 0 && /* @__PURE__ */ React.createElement(ui.Section, { title: /* @__PURE__ */ React.createElement("span", { title: "Keywords on photos in this catalogue that aren't in your tree yet" }, "Unfiled") }, /* @__PURE__ */ React.createElement("div", null, shownUnfiled.map(({ key, display, count }) => /* @__PURE__ */ React.createElement(TreeRow, {
 		key,
 		data: {
 			node: createNode(display),
@@ -1659,9 +1582,8 @@ function KeywordTreePanel() {
 		unfiled: true,
 		onRenameStart: () => {},
 		onRenameEnd: () => {},
-		onOpenMenu: (e, d) => openMenu(e, menuFor(d, true)),
-		onNotice: say
-	}))), /* @__PURE__ */ React.createElement(ui.Row, {
+		onOpenMenu: (e, d) => openMenu(e, menuFor(d, true))
+	})))), /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 6,
 		justify: "space-between"
 	}, /* @__PURE__ */ React.createElement(ui.Button, {
@@ -1773,6 +1695,12 @@ function activate(api) {
 			hint: "Applying \"Eagle\" under Animals > Birds writes all three keywords onto the photo. Keeps the full hierarchy visible to apps that only read flat keywords; when off, parents stay implied by the tree.",
 			type: "boolean",
 			default: false
+		}, {
+			key: SETTING_APPLY_TAKEN_SUGGESTION,
+			label: "Taking a suggestion applies it",
+			hint: "When off, taking a suggestion only completes the keyword in the field, and Enter applies it.",
+			type: "boolean",
+			default: true
 		}]
 	});
 }

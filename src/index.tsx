@@ -11,6 +11,7 @@ import {
   initKeywordStore,
   kw,
   learnPaths,
+  SETTING_APPLY_TAKEN_SUGGESTION,
   SETTING_TAG_ANCESTORS,
 } from "./store";
 import { readSidecarKeywords } from "./model/xmp-learn.ts";
@@ -111,6 +112,13 @@ export function activate(api: SafelightAPI): void {
         hint: "Applying \"Eagle\" under Animals > Birds writes all three keywords onto the photo. Keeps the full hierarchy visible to apps that only read flat keywords; when off, parents stay implied by the tree.",
         type: "boolean",
         default: false,
+      },
+      {
+        key: SETTING_APPLY_TAKEN_SUGGESTION,
+        label: "Taking a suggestion applies it",
+        hint: "When off, taking a suggestion only completes the keyword in the field, and Enter applies it.",
+        type: "boolean",
+        default: true,
       },
     ],
   });

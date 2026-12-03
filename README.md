@@ -1,14 +1,14 @@
 # Hierarchical Keywording
 
-Lightroom-class hierarchical keywords for SafeLight. Organize your vocabulary as a tree (`Animals > Birds > Eagle`), apply keywords with autocomplete, checkboxes, or drag-and-drop, filter the library by any branch, and exchange complete keyword lists with Lightroom.
+Hierarchical keywords for SafeLight. Organize your vocabulary as a tree (`Animals > Birds > Eagle`), apply keywords with autocomplete, checkboxes, or drag-and-drop, filter the library by any branch, and import or export complete keyword lists as Lightroom keyword-list text (.txt).
 
 SafeLight's flat keywords stay exactly as they are — photos keep plain keyword strings that every other tool (filters, badges, sidecars, exports) already understands. This extension adds the organizational layer on top: the hierarchy lives in your keyword tree, follows you across projects, and never locks your photos into a proprietary format.
 
-## The Keyword Tree panel
+## The Hierarchical Keywording panel
 
-Docked on the left side of the Library (View menu ▸ Keyword Tree if you've closed it).
+Docked on the left side of the Library (View menu ▸ Hierarchical Keywording if you've closed it).
 
-- **Entry field** — type comma-separated keywords and press Enter to tag the selected photos. `Nature > Birds > Eagle` (or `Nature|Birds|Eagle`) creates the whole path at once. Autocomplete matches names *and synonyms*, showing each keyword's full path; ↑/↓ navigate, Tab completes, Enter applies. Recent keywords sit underneath as one-click chips.
+- **Entry field** — type comma-separated keywords and press Enter to tag the selected photos. `Nature > Birds > Eagle` (or `Nature|Birds|Eagle`) creates the whole path at once. Autocomplete matches names *and synonyms*, showing each keyword's full path; ↑/↓ navigate, and Enter or a click takes the highlighted suggestion and applies it (turn off *"Taking a suggestion applies it"* in the extension's settings to have it only complete the keyword). Recent keywords sit underneath as one-click chips.
 - **Checkboxes** — each row shows whether the selected photos carry that keyword: checked (all), dash (some), empty (none). Click to apply or remove across the whole selection.
 - **Counts & filtering** — the number on each row is how many photos carry the keyword (hover for the branch total). Click it to filter the grid to that keyword **including everything under it**; Ctrl+click adds more keywords as OR terms. Composes with the built-in rating/flag/label filters, and Clear filters resets it too.
 - **Search** — the search box finds keywords by name or synonym anywhere in a large tree, showing matches in context.
@@ -18,13 +18,13 @@ Docked on the left side of the Library (View menu ▸ Keyword Tree if you've clo
 
 ## Working with other apps
 
-- **Lightroom keyword lists (.txt)** — Import and Export use Lightroom Classic's exported-keyword-list format: tab indentation, `[keyword]` for "don't export", `{synonym}` lines. Purchased controlled vocabularies import directly; your tree exports back the same way.
-- **XMP sidecars** — when photos arrive with sidecars written by Lightroom or darktable, the hierarchy in `lr:hierarchicalSubject` is learned into your tree automatically, and flat keywords pick up any hierarchical leaves `dc:subject` missed. Reading only — sidecar *writing* stays with the XMP Tools extension, so each file has one writer.
-- **Flat-only consumers** — by default a photo gets just the keyword you applied, with parents implied by the tree (Lightroom's model). Turn on *"Also tag ancestor keywords on photos"* in the extension's settings to write the full chain as flat keywords instead, so the hierarchy stays visible to apps that only read `dc:subject`.
+- **Lightroom keyword lists (.txt)** — Import and Export use the Lightroom keyword-list format: tab indentation, `[keyword]` for "don't export", `{synonym}` lines. Purchased controlled vocabularies import directly; your tree exports back the same way.
+- **XMP sidecars** — when photos arrive with XMP sidecars from other apps, the hierarchy in `lr:hierarchicalSubject` is learned into your tree automatically, and flat keywords pick up any hierarchical leaves `dc:subject` missed. Reading only — sidecar *writing* stays with the XMP Tools extension, so each file has one writer.
+- **Flat-only consumers** — by default a photo gets just the keyword you applied, with parents implied by the tree. Turn on *"Also tag ancestor keywords on photos"* in the extension's settings to write the full chain as flat keywords instead, so the hierarchy stays visible to apps that only read `dc:subject`.
 
 ## Per-keyword export flags
 
-Each keyword carries Lightroom's three flags — *Include on export*, *Export parent keywords*, *Export synonyms* — editable in the details editor and round-tripped through `.txt` import/export (`[brackets]` mark excluded keywords, exactly as Lightroom writes them).
+Each keyword carries three export flags — *Include on export*, *Export parent keywords*, *Export synonyms* — editable in the details editor and round-tripped through `.txt` import/export (`[brackets]` mark excluded keywords, as the keyword-list format specifies).
 
 ## Shortcuts
 
