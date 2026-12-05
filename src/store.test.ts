@@ -72,6 +72,12 @@ const useCatalogStore = makeStore<CatalogState>((set, get) => {
   };
 });
 
+interface UndoHooks {
+  onUndo?(): void;
+  onRedo?(): void;
+}
+const groups: { label: string; calls: string[]; hooks: UndoHooks }[] = [];
+
 const settings = new Map<string, unknown>();
 const saved: { name: string; text: string }[] = [];
 const saveReply: { result: boolean; fail: boolean } = { result: true, fail: false };
@@ -88,6 +94,17 @@ const api = {
     onChange: () => () => {},
   },
   stores: { useCatalogStore, create: makeStore },
+  catalog: {
+    // Mirrors core: the writes made while run runs are one undo step under the label.
+    groupUndo: async <T,>(label: string, run: () => T | Promise<T>, hooks?: UndoHooks): Promise<T> => {
+      const start = calls.length;
+      try {
+        return await run();
+      } finally {
+        if (calls.length > start) groups.push({ label, calls: calls.slice(start), hooks: hooks ?? {} });
+      }
+    },
+  },
 } as unknown as SafelightAPI;
 
 initRuntime(api);
@@ -97,6 +114,7 @@ function reset(photos: CatalogPhoto[], names: string[]): void {
   failing.add = false;
   failing.remove = false;
   calls.length = 0;
+  groups.length = 0;
   useCatalogStore.setState({ photos });
   const animals = createNode("Animals");
   animals.children = names.map((n) => createNode(n));
@@ -209,6 +227,75 @@ const treeNames = () => [...indexTree(kw.getState().roots).values()].map((e) => 
   assert.equal(message, null);
   assert.deepEqual(keywordsOf("p1"), ["Sun"]);
   assert.deepEqual(treeNames(), ["Animals"]);
+}
+
+// ── undo: a rename is one undo step, and its undo and redo rename the tree ────
+{
+  reset([photo("p1", ["Dog"]), photo("p2", ["dog", "Sun"])], ["Dog"]);
+  await renameNodeAction("dog", "Hound");
+  assert.equal(groups.length, 1, "the add and the remove are one step");
+  assert.equal(groups[0].label, "rename of keyword “Dog”");
+  assert.deepEqual(groups[0].calls, ["add Hound", "remove Dog,dog"]);
+
+  groups[0].hooks.onUndo?.();
+  assert.deepEqual(treeNames(), ["Animals", "Dog"], "undo names the keyword as it was");
+  groups[0].hooks.onRedo?.();
+  assert.deepEqual(treeNames(), ["Animals", "Hound"]);
+  flushPersist();
+  const stored = settings.get("tree") as { roots: { children: { name: string }[] }[] };
+  assert.deepEqual(stored.roots[0].children.map((c) => c.name), ["Hound"]);
+}
+
+// ── undo: a rename that merged puts the merged keyword back with its children ─
+{
+  reset([photo("p1", ["Pup"])], ["Dog", "Pup"]);
+  const pup = indexTree(kw.getState().roots).get("pup")!.node;
+  pup.children = [createNode("Puppy")];
+  await renameNodeAction("pup", "dog");
+  assert.deepEqual(treeNames(), ["Animals", "Dog", "Puppy"]);
+  assert.equal(indexTree(kw.getState().roots).get("puppy")!.path.join("/"), "Animals/Dog/Puppy");
+
+  groups[0].hooks.onUndo?.();
+  const index = indexTree(kw.getState().roots);
+  assert.equal(index.get("pup")!.path.join("/"), "Animals/Pup");
+  assert.equal(index.get("puppy")!.path.join("/"), "Animals/Pup/Puppy");
+  groups[0].hooks.onRedo?.();
+  assert.deepEqual(treeNames(), ["Animals", "Dog", "Puppy"]);
+}
+
+// ── undo: a delete is one step whose undo puts the branch back in the tree ────
+{
+  reset([photo("p1", ["Dog", "Sun"]), photo("p2", ["Cat"])], ["Dog", "Cat"]);
+  const dog = indexTree(kw.getState().roots).get("dog")!.node;
+  dog.children = [createNode("Puppy")];
+  await deleteNodeAction("dog");
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].label, "deletion of keyword “Dog”");
+  assert.deepEqual(treeNames(), ["Animals", "Cat"]);
+
+  groups[0].hooks.onUndo?.();
+  const index = indexTree(kw.getState().roots);
+  assert.equal(index.get("dog")!.path.join("/"), "Animals/Dog");
+  assert.equal(index.get("puppy")!.path.join("/"), "Animals/Dog/Puppy");
+  groups[0].hooks.onRedo?.();
+  assert.deepEqual(treeNames(), ["Animals", "Cat"]);
+}
+
+// ── undo: an undone delete whose parent went since lands at the top ───────────
+{
+  reset([photo("p1", ["Dog"])], ["Dog"]);
+  await deleteNodeAction("dog");
+  await deleteNodeAction("animals");
+  groups[0].hooks.onUndo?.();
+  assert.equal(indexTree(kw.getState().roots).get("dog")!.path.join("/"), "Dog");
+}
+
+// ── undo: a tree edit that touches no photo makes no step ────────────────────
+{
+  reset([], ["Dog"]);
+  await deleteNodeAction("dog");
+  await renameNodeAction("animals", "Beasts");
+  assert.equal(groups.length, 0);
 }
 
 // ── check states: one count map per render, each photo counted once ──────────

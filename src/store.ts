@@ -303,7 +303,33 @@ function restoreTree(snapshot: KeywordNode[]): void {
   bump();
 }
 
-/** Rename the node and rewrite the keyword on every photo that carries it. */
+/** Change the tree in place, then store and redraw it. */
+function editTree(edit: (roots: KeywordNode[]) => void): void {
+  edit(kw.getState().roots);
+  persistTree();
+  bump();
+}
+
+/** Put a removed or merged-away branch back under the node it hung from, or at
+ *  the top when that node has gone since. A name the tree has gained meanwhile
+ *  keeps its place (unique names); the branch's own children move back under it. */
+function restoreBranch(roots: KeywordNode[], branch: KeywordNode, parentKey: string | null): void {
+  const index = indexTree(roots);
+  const parent = parentKey === null ? null : (index.get(parentKey)?.node ?? null);
+  mergeForest(roots, [structuredClone(branch)], index, parent);
+  const branchKey = keyOf(branch.name);
+  for (const child of branch.children) moveNode(roots, keyOf(child.name), branchKey);
+}
+
+/** The branch at `key` in `roots` as it stands, with the key of the node it hangs from. */
+function branchAt(roots: KeywordNode[], key: string): { branch: KeywordNode; parentKey: string | null } | null {
+  const entry = indexTree(roots).get(key);
+  if (!entry) return null;
+  return { branch: structuredClone(entry.node), parentKey: entry.parent ? keyOf(entry.parent.name) : null };
+}
+
+/** Rename the node and rewrite the keyword on every photo that carries it. The
+ *  photo writes are one undo step, whose undo and redo rename the tree too. */
 export async function renameNodeAction(key: string, newName: string): Promise<RenameOutcome> {
   const { roots } = kw.getState();
   const before = occurrences(new Set([key]));
@@ -318,21 +344,39 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
   let warning: string | null = null;
   if (finalName && before.ids.length > 0) {
     const catalog = api.stores.useCatalogStore.getState();
-    // The new name goes on first, so no failure can leave a photo without the keyword.
-    try {
-      await catalog.addKeywords(before.ids, [finalName]);
-    } catch (err) {
+    const merged = res.kind === "merged" ? branchAt(snapshot, key) : null;
+    const failure = await api.catalog.groupUndo(
+      `rename of keyword “${oldName}”`,
+      async (): Promise<string | null> => {
+        // The new name goes on first, so no failure can leave a photo without the keyword.
+        try {
+          await catalog.addKeywords(before.ids, [finalName]);
+        } catch (err) {
+          return `Couldn't rename "${oldName}": ${String(err)}`;
+        }
+        // Core matches keywords exactly, so only spellings other than the final one go.
+        const stale = before.variants.filter((v) => v !== finalName);
+        if (stale.length > 0) {
+          try {
+            await catalog.removeKeywords(before.ids, stale);
+          } catch (err) {
+            warning = `Renamed to "${finalName}", but the old spelling may remain on some photos: ${String(err)}`;
+          }
+        }
+        return null;
+      },
+      {
+        onUndo: () =>
+          editTree((tree) => {
+            if (merged) restoreBranch(tree, merged.branch, merged.parentKey);
+            else renameNode(tree, keyOf(finalName), oldName);
+          }),
+        onRedo: () => editTree((tree) => void renameNode(tree, key, finalName)),
+      },
+    );
+    if (failure) {
       restoreTree(snapshot);
-      return { ok: false, message: `Couldn't rename "${oldName}": ${String(err)}`, tone: "warning" };
-    }
-    // Core matches keywords exactly, so only spellings other than the final one go.
-    const stale = before.variants.filter((v) => v !== finalName);
-    if (stale.length > 0) {
-      try {
-        await catalog.removeKeywords(before.ids, stale);
-      } catch (err) {
-        warning = `Renamed to "${finalName}", but the old spelling may remain on some photos: ${String(err)}`;
-      }
+      return { ok: false, message: failure, tone: "warning" };
     }
   }
 
@@ -370,17 +414,26 @@ export function previewDelete(key: string): DeletePreview {
 }
 
 /** Delete the subtree and strip its keywords from every photo carrying them.
- *  Resolves to a message when the photo write failed and the tree was kept. */
+ *  Resolves to a message when the photo write failed and the tree was kept. The
+ *  photo write is one undo step, whose undo puts the branch back in the tree. */
 export async function deleteNodeAction(key: string): Promise<string | null> {
   const { roots } = kw.getState();
   const snapshot = structuredClone(roots);
+  const removed = branchAt(snapshot, key);
   const names = removeSubtree(roots, key);
-  if (names.length === 0) return null;
+  if (names.length === 0 || !removed) return null;
   const keys = new Set(names.map(keyOf));
   const { ids, variants } = occurrences(keys);
   if (ids.length > 0) {
     try {
-      await api.stores.useCatalogStore.getState().removeKeywords(ids, variants);
+      await api.catalog.groupUndo(
+        `deletion of keyword “${names[0]}”`,
+        () => api.stores.useCatalogStore.getState().removeKeywords(ids, variants),
+        {
+          onUndo: () => editTree((tree) => restoreBranch(tree, removed.branch, removed.parentKey)),
+          onRedo: () => editTree((tree) => void removeSubtree(tree, key)),
+        },
+      );
     } catch (err) {
       restoreTree(snapshot);
       return `Couldn't delete "${names[0]}": ${String(err)}`;

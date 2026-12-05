@@ -6,7 +6,7 @@
 // functions for their types only; reach those through `api`.
 // Safelight 3.2.9. GPL-3.0-only.
 
-import type { ButtonHTMLAttributes, CSSProperties, ComponentType, DOMAttributes, DragEvent, InputHTMLAttributes, JSX, MemoExoticComponent, MouseEvent, ReactNode, Ref, RefObject, TextareaHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, CSSProperties, ComponentType, DOMAttributes, DragEvent, InputHTMLAttributes, JSX, MemoExoticComponent, MouseEvent, MouseEventHandler, ReactNode, Ref, RefObject, TextareaHTMLAttributes } from "react";
 import type { StoreApi, UseBoundStore } from "zustand";
 
 // src/extensions/api/library.ts
@@ -23,7 +23,8 @@ export type RenamePhotoResult = {
 export interface PhotoActions {
     /** Right-click handler for a photo cell. Right-clicking a photo that's part
      *  of the current selection targets the whole selection; right-clicking an
-     *  unselected one selects just it first. */
+     *  unselected one targets just it, and selects it first outside Develop
+     *  (in Develop, from Safelight 3.2.9, the open photo stays). */
     onContextMenu: (id: string, e: MouseEvent) => void;
     /** The menu and its dialogues. Render them inside the surface. */
     overlays: ReactNode;
@@ -315,11 +316,18 @@ export interface CatalogPhoto {
     /** Set on a library source's photo: the key the source names it by, which
      *  follows it through renamed albums and names (see library-sources.ts). */
     sourceKey?: string;
+    /** Set on a photo whose original the last open of its folder didn't find: it
+     *  was moved, renamed or deleted while the app was closed, or left its library
+     *  source. The record keeps its edits and stored preview, without file handles,
+     *  and is whole again once an open finds the file at its path. Like the
+     *  handles, it belongs to the window and is never stored. Export and
+     *  api.export.renderPhotos skip such a photo. Needs Safelight 3.2.10. */
+    missing?: true;
 }
 
 /** A photo record as catalog.json stores it. The live file handles, the preview
  *  blob and its object URL belong to the window holding the record. */
-export type StoredPhoto = Omit<CatalogPhoto, "directoryHandle" | "fileHandle" | "thumbnailBlob" | "thumbnailUrl">;
+export type StoredPhoto = Omit<CatalogPhoto, "directoryHandle" | "fileHandle" | "thumbnailBlob" | "thumbnailUrl" | "missing">;
 
 export type ColorLabel = "none" | "red" | "yellow" | "green" | "blue" | "purple";
 
@@ -486,7 +494,9 @@ export interface PanelContribution {
      *  user would expect the eye to hide, including another tool's that is
      *  meaningless without yours (Transform lists the crop, which is authored in
      *  the transformed frame). The extension's stage params stay as they are;
-     *  a panel without `owns` or `ownsBag` previews off by dropping them all.
+     *  a panel without `owns` or `ownsBag` previews off by dropping them all,
+     *  and draws with the built-in display transform while the photo uses one
+     *  its extension registers (Needs Safelight 3.2.9).
      *  Keys that aren't develop params are dropped at registration, with a
      *  warning. Older builds ignore it. */
     owns?: readonly (keyof DevelopParams)[];
@@ -1184,6 +1194,11 @@ declare const MASKABLE_PHASES: readonly ProcessingPhase[];
  *    vec3 baselineTone(vec3);  // the baseline tone the first read lays over a RAW
  *    vec3 slUntone(vec3);      // baselineTone undone, its headroom above 1 and its line
  *                              // below 0 included. Needs Safelight 3.2.9
+ *    uniform vec4 uPassRect;   // the part of the photo the pass covers, in source UV:
+ *                              // x, y, width, height; (0, 0, 1, 1) but in a zoomed view's
+ *                              // native window (windowSafe). Needs Safelight 3.2.9
+ *    vec2 sourceUv(vec2 uv);   // the photo's own UV of pass UV `uv`:
+ *                              // uPassRect.xy + uv * uPassRect.zw. Needs Safelight 3.2.9
  *    float luma(vec3); vec3 srgbToLinear(vec3);
  *    vec3 linearToSrgb(vec3);  // display encode: clips to 0..1
  *    vec3 linearToSrgbU(vec3); // same curve, clamps below 0 only; keeps values above 1.0
@@ -1210,6 +1225,10 @@ export interface StagePass {
      *  makes the stage run on every photo until a bag value turns it off (since
      *  3.1.0; earlier builds only used the bag test). */
     iterations?: number | PassDrawCount;
+    /** Bound from the bag's "{stageId}.{key}", as the stage's own are, and
+     *  described by api.params like them (Needs Safelight 3.2.9). A key the
+     *  stage or an earlier pass also declares is described by that first
+     *  declaration. */
     uniforms?: UniformDeclaration[];
     /** 3 (default): `glsl` mutates `vec3 c` and the draw stores alpha 1. 4: it
      *  mutates `vec4 c`, which starts as the previous draw's texel fetched
@@ -1246,6 +1265,19 @@ export interface StagePass {
      *  holds a full-size target while the photo is open; a pass that nothing
      *  draws after keeps nothing. Exports and thumbnails keep none (since 3.2.3). */
     keep?: boolean;
+    /** For a `windowSafe` stage: how far, in native source pixels, this pass can
+     *  move information on every side. A number is the reach of one draw, a
+     *  whole number from 0 to 4096, which counts once for each draw the pass
+     *  takes. `{ key }` names a uniform the stage declares (usually a `derived`
+     *  one) whose value this frame is the pass's whole reach, all its draws
+     *  together: for a pass whose draws reach very differently. A value that
+     *  isn't a finite number of 0 or more keeps the view on the held size for
+     *  that frame. The stage's reach is the sum over its passes, and the zoomed
+     *  view cuts that many more native pixels around what it shows. Default 0.
+     *  Needs Safelight 3.2.9; older builds ignore it. */
+    reach?: number | {
+        key: string;
+    };
 }
 
 /** The values a processing stage receives and hands back (see
@@ -1512,6 +1544,16 @@ export interface ProcessingStageContribution {
      *  for any stage that smooths or removes detail. Needs Safelight 3.2.4;
      *  older builds ignore it. */
     keepsDetail?: boolean;
+    /** The stage's passes and inline glsl are correct when run on a crop of the
+     *  photo: they take photo positions from `sourceUv()` and read `uSourceSize`
+     *  only as a density, never as the photo's size (that is
+     *  `uSourceSize / uPassRect.zw`), and the inline reads its result only as
+     *  `stageResult` or `stageResult4`. Zoomed in past the photo's held size on a
+     *  RAW, Develop then runs the stage on a window of the photo's own pixels
+     *  once the view settles, as an export renders it; give each pass its
+     *  `reach`. A stage at work without it keeps the view on the held size.
+     *  Needs Safelight 3.2.9; older builds ignore it. */
+    windowSafe?: boolean;
     /** The stage needs the decode as the sensor recorded it, as a film negative
      *  inversion does to read the film's densities. While the stage is at work
      *  on a photo (its `dormantWhen` doesn't hold), the photo renders without
@@ -1536,7 +1578,9 @@ export interface ProcessingStageContribution {
      *  the stage's params, and the stage's row in Save Preset and the
      *  extension-side Copy Settings lists counts one present in the bag as a
      *  change. Paste and the whole-bag paths already keep unknown keys. Needs
-     *  Safelight 3.2.8. */
+     *  Safelight 3.2.8. A key that is also one of the stage's uniforms, inline
+     *  or in a pass, is that param: listed once, and a change only off its
+     *  default (Needs Safelight 3.2.9). */
     dataKeys?: string[];
     /** Opt into full-information values. Omitted, a stage before the display
      *  transform gets `lin` as linear Rec.709 (signed, unclamped; from the
@@ -1596,6 +1640,42 @@ export interface ProcessingStageContribution {
      *  derived uniform its default for that frame, and after a few the
      *  extension's row says it is off. Needs Safelight 3.2.9. */
     deriveUniforms?(values: Readonly<Record<string, UniformValue>>): Record<string, UniformValue>;
+    /** Works out the stage's `computed` uniforms (UniformDeclaration.computed)
+     *  for a photo rendered from its stored edit while it isn't open in Develop:
+     *  an export, a batch export or `api.export.renderPhotos`. Such a photo holds
+     *  only what was stored when it was last open, so one never opened has none,
+     *  and one pasted onto holds its old ones. Return the values by uniform key,
+     *  inline or in a pass, as you would write them for the open photo; return
+     *  null to draw what the photo has stored. Keys that aren't the stage's
+     *  computed uniforms, and values that don't fit their type, are dropped with
+     *  a warning, as is everything after a throw or a rejection.
+     *
+     *  It runs once per photo per render, after the photo is decoded. Every stage
+     *  of a render is handed the same `input` for a photo, so stages that share a
+     *  result (one lens profile behind several stages) can keep it, keyed by the
+     *  input. Nothing it returns is stored, and the photo open in Develop draws
+     *  the values its extension works out there instead. Needs Safelight 3.2.10;
+     *  older builds ignore it. */
+    computeUniforms?(input: ComputeUniformsInput): Record<string, UniformValue> | null | undefined | Promise<Record<string, UniformValue> | null | undefined>;
+}
+
+/** What a stage's computeUniforms is handed for one photo. Needs Safelight 3.2.10. */
+export interface ComputeUniformsInput {
+    photo: CatalogPhoto;
+    /** The photo's stored bag, at its history cursor: your own keys (a mode,
+     *  a picked profile) among it. */
+    paramBag: Readonly<Record<string, unknown>>;
+    /** The decoded photo's size in pixels, as Develop's `sourceSize.fullWidth`
+     *  and `fullHeight` give it for the open photo. */
+    sourceSize: {
+        width: number;
+        height: number;
+    };
+    /** The native-resolution centre of the decode, as `api.develop.readSourceSample`
+     *  answers for the open photo, or null where the render has none (a non-RAW
+     *  photo, a camera preview drawn in the RAW's place). Read once per photo,
+     *  however many stages ask. */
+    readSourceSample(): Promise<SourceSample | null>;
 }
 
 /** Subscribe to catalogue lifecycle events. Lets an extension own a side concern
@@ -1713,7 +1793,10 @@ export interface GridFilterContribution {
      *  so `reads` can't name them, and the grid is filtered again each time an
      *  edit is stored only while this is set. Needs Safelight 3.2.6. */
     readsEdits?: boolean;
-    /** Invoked by the Library "Clear filters" action so search clears too. */
+    /** Invoked by the Library "Clear filters" action so search clears too.
+     *  While `test` hides any photo, api.library.isFilterActive is true, so
+     *  "Clear filters" is offered for this filter alone (Needs Safelight
+     *  3.2.9). */
     onClear?(): void;
 }
 
@@ -1989,7 +2072,13 @@ export interface SafelightAPI {
      *  it is held; rejects with the reason it couldn't be had. Needs Safelight
      *  3.2.4. */
     prepareStageTextureVariant(stageId: string, key: string, variant: string): Promise<void>;
-    /** Register a keyboard shortcut; appears in Preferences ▸ Shortcuts. */
+    /** Register a keyboard shortcut; appears in Preferences ▸ Shortcuts. A
+     *  default that is one of Safelight's own shortcuts gets no keys: Safelight
+     *  keeps them until the person binds yours. Two extensions' defaults on the
+     *  same keys go to the one whose extension id sorts first, whichever loaded
+     *  first, and the person is told once they have loaded. A combo the person
+     *  bound comes before a default. Needs Safelight 3.2.10 for these rules;
+     *  earlier, the first to register had the keys. */
     registerKeybinding(c: KeyActionContribution): void;
     /** Remove a shortcut this extension registered (by id), such as one for an
      *  item the person deleted. Their rebind of it is kept, so registering it
@@ -2179,7 +2268,8 @@ export interface SafelightAPI {
          *  panel, floating panel or popped-out window alike, behind a dimmed
          *  backdrop: Esc and a press outside the card call `onClose` (the press
          *  only while `dismissOnBackdrop` is true, the default), Enter runs
-         *  `onSubmit` unless a button or a multi-line field has it, Tab stays in
+         *  `onSubmit` unless a button, an open dropdown or a multi-line field has
+         *  it (a closed dropdown leaves it, as a desktop dialogue does), Tab stays in
          *  the card and the app's shortcuts stand down while it is up. Render it
          *  while it should show. `title` names it and sets core's heading; `footer`
          *  holds the buttons. Needs Safelight 3.2.9. */
@@ -2473,6 +2563,15 @@ export interface SafelightAPI {
          *  `maskId` null. Lets one component serve as both a panel's `component` and
          *  its `mask.component`. */
         useParamScope(): ParamScope;
+        /** `edit` with these panels switched off for good, as it would be saved:
+         *  each panel's settings at their defaults (white balance at the open
+         *  photo's as shot) and its extension values dropped, by the rules the
+         *  preview-off eye draws with, while values an extension works out for the
+         *  photo stay. `taken` is what that changed, as it stood, to merge back over
+         *  the edit when the panels are switched on. Nothing is committed: hand the
+         *  edit to useDevelopStore's restoreEdit for one undo step. Needs Safelight
+         *  3.2.9. */
+        switchPanelsOff(edit: PanelEdit, panelIds: readonly string[]): PanelsSwitchedOff;
         /** An extension's local history on the open photo: the steps it made
          *  (every commit through its own `api.stores.useDevelopStore` is made in
          *  its name) and the one its settings show now; null for a null `source`.
@@ -2692,6 +2791,16 @@ export interface SafelightAPI {
         setCanvasTool(tool: CanvasTool | null): void;
         /** React hook: whether this extension holds the canvas tool. */
         useCanvasToolHeld(): boolean;
+        /** Take Develop's tool shortcuts for your selection without holding the
+         *  canvas, or with null stop: the brush keys and Delete's "mask.delete",
+         *  which core never acts on itself. In Develop, a press of one goes to the
+         *  held canvas tool first, then to each extension's claim in the order of
+         *  their ids: `onAction(action)` is called while `wants(action)` is true.
+         *  While a claim wants Delete, the Library's photo removal on the same key
+         *  stands aside, as it does for a canvas tool. In the Library it takes
+         *  nothing. Set it once and answer `wants` from your selection; it is
+         *  dropped when the extension stops. Needs Safelight 3.2.10. */
+        setActionClaim(claim: ActionClaim | null): void;
         /** Wait for an area of the photo, such as a spot to meter or a patch of
          *  film base, or with null drop yours without calling either handler.
          *  The person drags a rectangle on the image, drawn in core's box, or
@@ -2720,7 +2829,8 @@ export interface SafelightAPI {
         onSourcePixels(listener: (pixels: SourcePixels) => void): () => void;
         /** The colour the develop canvas shows at `point` (in its pixels, as the
          *  pick-drag tool gives them), sRGB 0-1, read from the live frame; null
-         *  with no canvas or no frame yet. */
+         *  with no canvas or no frame yet. Before Safelight 3.2.10 it gave the
+         *  linear colour instead. */
         probe(point: CanvasPoint): Promise<readonly [number, number, number] | null>;
         /** What ColourField's eyedropper reads: the average of the 5×5 pixels
          *  around `point` (in the canvas's pixels, as the pick-drag tool gives
@@ -3079,8 +3189,11 @@ export interface SafelightAPI {
          *  params for this render only. The render runs the registered export
          *  processors unless `options.processors` is false; a render of the same
          *  photo started from inside its export processors runs none either way.
+         *  A `signal` in `options` stops the render once it fires, partway through
+         *  a photo too (from Safelight 3.2.10), with the photos finished by then.
          *  Returns one entry per input, in
-         *  order; `blob` is null for a photo that couldn't be decoded. */
+         *  order; `blob` is null for a photo that couldn't be decoded, and for one
+         *  whose original is missing (`photo.missing`, Needs Safelight 3.2.10). */
         renderPhotos(photos: CatalogPhoto[], settings?: Partial<ExportSettings>, onProgress?: (p: ExportProgress) => void, options?: RenderPhotosOptions): Promise<RenderedPhoto[]>;
         /** The Export panel's run: render, run the export processors, name and
          *  deliver the files (downloads, a ZIP, or into `destDir`, a folder from
@@ -3260,6 +3373,22 @@ export interface SafelightAPI {
          *  Only the extension holding the input profile resolver may call it;
          *  any other call is rejected. Needs Safelight 3.2.3. */
         setInputProfile(ids: string[], token: string | null): Promise<void>;
+        /** Run `run` and make the rating, flag, colour label, keyword and turn
+         *  changes it writes through useCatalogStore one undo step, so Ctrl+Z takes
+         *  back a command that writes in several calls (a keyword rename that adds
+         *  the new name, then takes the old one off) with one press. `label` follows
+         *  "Undid" or "Redid" in the notice the undo shows, lower case, such as
+         *  "rename of keyword “beach”". `hooks.onUndo` and `hooks.onRedo` are called
+         *  once the step's undo or redo is written, to put your own state (a keyword
+         *  tree) back in step with the photos. A call inside another joins it; one
+         *  that changes nothing makes no step; one whose `run` throws keeps what it
+         *  wrote as one step and rethrows. While `run` runs, every metadata change
+         *  in the window joins the step, so keep it to one command's writes. Resolves
+         *  to what `run` returns. Needs Safelight 3.2.10. */
+        groupUndo<T>(label: string, run: () => T | Promise<T>, hooks?: {
+            onUndo?(): void;
+            onRedo?(): void;
+        }): Promise<T>;
         /** The stack photo `id` belongs to among all the catalogue's photos: its
          *  id, its members in catalogue order and its cover (the marked member with
          *  the lowest id, else the first member). Null for a photo in no stack. */
@@ -3507,8 +3636,11 @@ export interface SafelightAPI {
             }): boolean;
         };
         /** Whether the Library filter narrows the grid at all: a rating other
-         *  than "≥ 0", a flag, a colour label, a keyword or the Edited filter.
-         *  Needs Safelight 3.2.9. */
+         *  than "≥ 0", a flag, a colour label, a keyword or the Edited filter, or
+         *  a grid filter with `onClear` (which "Clear filters" resets) hiding any
+         *  photo. It reads the catalogue and the grid filters as they are now, so
+         *  subscribe to both where you call it while rendering. Needs Safelight
+         *  3.2.9. */
         isFilterActive(filter: LibraryFilter): boolean;
         /** The sign each rating comparison is shown by, as in "≥ 3★". Needs
          *  Safelight 3.2.9. */
@@ -3857,7 +3989,8 @@ export interface ExtensionManifest {
     worksWith?: string[];
     /** SPDX license id, e.g. "MIT". */
     license?: string;
-    /** Minimum SafeLight version required, e.g. "1.2.0". Blocks install below it. */
+    /** Minimum SafeLight version required, e.g. "1.2.0". Below it the extension
+     *  is neither installed nor started. */
     minAppVersion?: string;
     /** Capabilities the extension requests (shown to the user in the store). Only
      *  `network` is *enforced* — declared HTTPS origins are added to the app's
@@ -4356,6 +4489,10 @@ export interface AppSettings {
      *  formats. A format left out tries Safelight's own decoder first. Since
      *  3.2.6. */
     decoderOrder: Record<string, string[]>;
+    /** How Fujifilm RAWs are decoded: "best", LibRaw's three-pass X-Trans
+     *  interpolation, or "faster", one pass in about half the time.
+     *  Preferences ▸ Performance. Since 3.2.9. */
+    fujifilmRawDecode: "best" | "faster";
     /** Where a project's .safelight working folder lives: beside the photos, or
      *  under externalCatalogDir. */
     catalogLocation: "in-folder" | "external";
@@ -4733,6 +4870,9 @@ export interface NativeWindowBridge {
     closeApp(kind: "devtools"): Promise<void>;
     /** Brings the main window forward, from a pop-out. */
     focusMain(): Promise<void>;
+    /** Calls `listener`, in the main window, after a module's pop-out window
+     *  has closed, however it closed; returns the unsubscribe. */
+    onAppClosed(listener: (kind: "module", module: string) => void): () => void;
 }
 
 /** The Developer Tools dev folder. Privileged because the folder's manifests
@@ -5937,6 +6077,9 @@ export interface ExportResult {
     withoutStages?: number;
     /** The names of the extensions whose effect those photos are missing. */
     withoutEffects?: string[];
+    /** The file names of the photos skipped because their originals are missing
+     *  (CatalogPhoto.missing). Needs Safelight 3.2.10. */
+    missing?: string[];
 }
 
 /** What a headless render (api.export.renderPhotos) takes beyond the export
@@ -5945,8 +6088,10 @@ export interface RenderPhotosOptions {
     /** Merged over each photo's own extension-stage params for this render
      *  only. */
     paramBag?: Record<string, unknown>;
-    /** Stop before the next photo once this fires. The photos not reached are
-     *  left out of the result. */
+    /** Stop once this fires, partway through a photo too: the render resolves at
+     *  once with the photos finished by then, and the photo in flight is left
+     *  unfinished and out of the result, with those not reached. Stopping
+     *  partway needs Safelight 3.2.10; older builds stop before the next photo. */
     signal?: AbortSignal;
     /** Run the registered export processors (a watermark, say) on each render.
      *  Defaults to true. Pass false for a frame you use as source pixels rather
@@ -5980,6 +6125,22 @@ export type ColorSpaceId = "srgb" | "display-p3" | "adobe-rgb" | "prophoto-rgb";
 /** The spaces a screen frame can encode for: the ones a canvas can be tagged with. */
 export type DisplaySpace = Extract<ColorSpaceId, "srgb" | "display-p3">;
 
+// src/rendering/source-sample.ts
+
+export interface SourceSample {
+    /** RGBA, rows top-down, linear Rec.709 as decoded: white balance applied,
+     *  before the baseline tone and before any edit. Alpha is 1. */
+    data: Float32Array;
+    width: number;
+    height: number;
+    /** Where the sample sits in the decoded frame, in that frame's pixels. */
+    x: number;
+    y: number;
+    /** The decoded frame's size. */
+    sourceWidth: number;
+    sourceHeight: number;
+}
+
 // src/extensions/api/components.ts
 
 export interface PanelProps {
@@ -5995,9 +6156,13 @@ export interface SliderProps {
     /** Slider-icon contribution id (e.g. "core.exposure"); renders nothing if
      *  unregistered. */
     icon?: string;
+    /** Shown with a "+" when positive only if `min` is below zero (from
+     *  Safelight 3.2.9; older builds sign every positive value). */
     value: number;
     min?: number;
     max?: number;
+    /** A value typed into the box lands on the step. Typed values snap from
+     *  Safelight 3.2.9; older builds pass them on as typed. */
     step?: number;
     /** Double-clicking the track resets to this. */
     defaultValue?: number;
@@ -6024,6 +6189,11 @@ export interface SliderProps {
      *  wheel and keyboard. The track drops its drag hint, so `title` shows over
      *  the whole row. Needs Safelight 3.2.9. */
     disabled?: boolean;
+    /** Lets a value typed into the box go past `min` and `max`, which then bound
+     *  only the track; the box shows such a value red. Without it a typed value
+     *  is clamped to the range. Needs Safelight 3.2.10; older builds keep every
+     *  typed value. */
+    allowOverRange?: boolean;
 }
 
 /** Tonal zones across the histogram, left (dark) to right (light). */
@@ -6130,7 +6300,9 @@ export type ButtonSize = "sm" | "md" | "icon";
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
     variant?: ButtonVariant;
     size?: ButtonSize;
-    /** Render as the selected/active state (accent fill), overriding the variant. */
+    /** Render as the selected/active state (accent fill), overriding the variant.
+     *  Set, true or false, it makes the button a toggle announced as pressed or
+     *  not (from Safelight 3.2.9); leave it out for a one-off action. */
     active?: boolean;
     /** Stretch to the container width. */
     full?: boolean;
@@ -6204,6 +6376,11 @@ export interface TextInputProps extends Omit<InputHTMLAttributes<HTMLInputElemen
     onAccept?: (value: string) => void;
 }
 
+/** A text field for a number. `onChange` gets only numbers inside `min` and
+ *  `max` as they are typed; text on its way to one ("-", "1.") waits, a value
+ *  outside them lands clamped on Enter or blur, and text that isn't a number
+ *  puts `value` back. "," or "." is the decimal separator, and the arrow keys
+ *  move by `step` (default 1). */
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value" | "type"> {
     value: number;
     onChange: (value: number) => void;
@@ -6251,7 +6428,11 @@ export interface CheckboxProps {
 
 export interface SegmentedOption {
     value: string;
+    /** Cut short with an ellipsis when the control is too wide for its panel
+     *  (from Safelight 3.2.9). */
     label: ReactNode;
+    /** Tooltip; defaults to a text `label`, so a shortened one can be read in
+     *  full (from Safelight 3.2.9). */
     title?: string;
 }
 
@@ -6398,6 +6579,10 @@ export interface ListProps {
     children: ReactNode;
     /** The list's accessible name, such as "Snapshots". */
     ariaLabel?: string;
+    /** Called for a click on the list's own space, such as the gaps between
+     *  its rows or a group's, and never for one on a row or a group's header:
+     *  for deselecting the picked row. Needs Safelight 3.2.9. */
+    onBackgroundClick?(): void;
 }
 
 /** A small button after a row's main button, shown while the row is under the
@@ -6422,8 +6607,15 @@ export interface ListRowAction {
 
 /** The row's main button takes every `<button>` attribute and handler given,
  *  so a click, a held press, a context menu or a key reaches it as it would a
- *  button of your own. `title` is its tooltip. */
-export interface ListRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> {
+ *  button of your own. `title` is its tooltip. `onMouseEnter` and
+ *  `onMouseLeave` go to the whole row instead. */
+export interface ListRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "onMouseEnter" | "onMouseLeave"> {
+    /** Called as the pointer comes onto the row, its switch, actions, ✕ and name
+     *  field included, so moving among them never leaves it: for a preview of
+     *  the row's layer while it is pointed at. Needs Safelight 3.2.9. */
+    onMouseEnter?: MouseEventHandler<HTMLLIElement>;
+    /** Called as the pointer leaves the whole row. Needs Safelight 3.2.9. */
+    onMouseLeave?: MouseEventHandler<HTMLLIElement>;
     /** The row's name, cut with an ellipsis when it doesn't fit. */
     label: ReactNode;
     /** Muted text at the row's end, such as a count or what a step changed. */
@@ -6449,10 +6641,12 @@ export interface ListRowProps extends Omit<ButtonHTMLAttributes<HTMLButtonElemen
      *  dimmed unless `dimmed` says so. */
     onToggleVisible?(): void;
     /** Lets the row be renamed in place: a double-click or F2 on it opens a name
-     *  field holding the label's text. Enter or leaving the field calls this
-     *  with the trimmed name, unless it's empty or unchanged; Escape keeps the
-     *  old name. A caller's `onDoubleClick` or `onKeyDown` runs first and keeps
-     *  the field shut by calling `preventDefault`. */
+     *  field holding the label's text, and the app's shortcuts leave F2 to the
+     *  row while it has focus (`data-own-keys`), so Rename photo stays out of
+     *  it. Enter or leaving the field calls this with the trimmed name, unless
+     *  it's empty or unchanged; Escape keeps the old name. A caller's
+     *  `onDoubleClick` or `onKeyDown` runs first and keeps the field shut by
+     *  calling `preventDefault`. */
     onRename?(name: string): void;
     /** Holds the name field open or shut, for a Rename button or menu item of
      *  your own; the row then only asks through `onRenamingChange`. */
@@ -6908,8 +7102,8 @@ export interface DialogCommonProps {
     /** Called on Esc, a press outside the card (unless `dismissOnBackdrop` is
      *  false) and wherever you close it yourself, such as a Cancel button. */
     onClose: () => void;
-    /** The dialogue's main action, run by Enter unless a button or a multi-line
-     *  field has the key. */
+    /** The dialogue's main action, run by Enter unless a button, an open
+     *  dropdown or a multi-line field has the key. A closed dropdown leaves it. */
     onSubmit?: () => void;
     /** Classes added to the card, a column of the title, the body and the footer. */
     className?: string;
@@ -7699,6 +7893,29 @@ export interface InputProfileResolver {
     resolve(photo: InputProfilePhoto, file: Blob): Promise<InputTransform | null>;
 }
 
+// src/modules/develop/panel-bypass.ts
+
+/** An edit as the develop store holds it. */
+export interface PanelEdit {
+    params: DevelopParams;
+    paramBag: Record<string, unknown>;
+}
+
+/** What switching panels off made of an edit. */
+export interface PanelsSwitchedOff {
+    /** The edit with the panels' settings at their defaults and their extension
+     *  values dropped. The very `params` or `paramBag` given when nothing in it
+     *  changed. */
+    edit: PanelEdit;
+    /** The settings and extension values switching them off changed, as they
+     *  stood: merge them back over the edit to switch the panels on again. Empty
+     *  when the panels were already at their defaults. */
+    taken: {
+        params: Partial<DevelopParams>;
+        paramBag: Record<string, unknown>;
+    };
+}
+
 // src/state/local-history-types.ts
 
 /** One step an extension made. */
@@ -7761,22 +7978,6 @@ export interface RegionCapture {
     colorSpace: PredefinedColorSpace;
 }
 
-// src/rendering/source-sample.ts
-
-export interface SourceSample {
-    /** RGBA, rows top-down, linear Rec.709 as decoded: white balance applied,
-     *  before the baseline tone and before any edit. Alpha is 1. */
-    data: Float32Array;
-    width: number;
-    height: number;
-    /** Where the sample sits in the decoded frame, in that frame's pixels. */
-    x: number;
-    y: number;
-    /** The decoded frame's size. */
-    sourceWidth: number;
-    sourceHeight: number;
-}
-
 // src/modules/develop/pick-drag.ts
 
 /** A point on the canvas, in its pixels, from its top-left corner. */
@@ -7802,13 +8003,27 @@ export interface PickDragTool {
      *  3.2.9. */
     onPress?(point: CanvasPoint, uv?: FrameUv | null): void;
     /** A press on the image with the colour the view shows there, sRGB 0-1,
-     *  once the probe answers; never for a press released before that. */
+     *  once the probe answers. A press released before that still comes, with
+     *  its onUp straight after (before Safelight 3.2.10 it was dropped, and the
+     *  colour was linear). */
     onDown?(rgb: readonly [number, number, number], point: CanvasPoint, uv?: FrameUv | null): void;
     /** The drag, after an onDown: `uv` runs below 0 or past 1 where it leaves
      *  the frame. */
     onMove?(point: CanvasPoint, uv?: FrameUv | null): void;
     /** The drag ended, after an onDown. */
     onUp?(): void;
+}
+
+// src/modules/develop/action-claim.ts
+
+/** What api.develop.setActionClaim takes. Needs Safelight 3.2.10. */
+export interface ActionClaim {
+    /** Whether you would take `action` (a keybinding id, such as "mask.delete")
+     *  now, without acting: true while you have a selection it applies to. */
+    wants(action: string): boolean;
+    /** Act on `action`, pressed in Develop while `wants` says you would take
+     *  it; whether you took it. */
+    onAction(action: string): boolean;
 }
 
 // src/modules/develop/area-pick.ts

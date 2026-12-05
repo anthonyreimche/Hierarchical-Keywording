@@ -13,7 +13,7 @@ Docked on the left side of the Library (View menu ▸ Hierarchical Keywording if
 - **Counts & filtering** — the number on each row is how many photos carry the keyword (hover for the branch total). Click it to filter the grid to that keyword **including everything under it**; Ctrl+click adds more keywords as OR terms. Composes with the built-in rating/flag/label filters, and Clear filters resets it too.
 - **Search** — the search box finds keywords by name or synonym anywhere in a large tree, showing matches in context.
 - **Drag and drop** — drag photos from the grid onto a keyword to tag them; drag keyword rows onto each other to restructure the tree (drop on empty panel space to move to top level).
-- **Editing** — double-click to rename (renaming onto an existing keyword merges them, retagging photos). The ⋯ menu adds children, applies/removes, filters, and opens the details editor: synonyms, export flags, parent picker, and delete (which shows exactly how many keywords and photos are affected before you commit).
+- **Editing** — double-click to rename (renaming onto an existing keyword merges them, retagging photos). The ⋯ menu adds children, applies/removes, filters, and opens the details editor: synonyms, export flags, parent picker, and delete (which shows exactly how many keywords and photos are affected before you commit). **Ctrl+Z** in the Library undoes a rename or a delete with one press, photos and tree alike.
 - **Unfiled** — keywords found on photos but not in your tree (old projects, other apps) are listed separately, ready to file, filter, or leave as they are.
 
 ## Working with other apps
