@@ -68,7 +68,7 @@ export function activate(api: SafelightAPI): void {
   api.registerGridMenuItem({
     id: `${ID}.add`,
     order: 12,
-    label: (ids) => (ids.length > 1 ? `Add keywords… (${ids.length})` : "Add keywords…"),
+    label: (ids) => (ids.length > 1 ? api.i18n.t("Add keywords… ({count})", { count: ids.length }) : api.i18n.t("Add keywords…")),
     onClick: (ids) => openPanelAndFocus(ids),
   });
 

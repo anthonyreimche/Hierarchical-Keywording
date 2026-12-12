@@ -31,6 +31,10 @@ Each keyword carries three export flags — *Include on export*, *Export parent 
 - **Ctrl+K** — open the panel and focus the keyword entry (rebindable in Preferences ▸ Shortcuts; plain `K` still focuses the built-in flat editor).
 - Right-click photos ▸ **Add keywords…** targets them and opens the entry.
 
+## Languages
+
+From 1.1.0, on Safelight 3.2.11 or newer, the panel, its messages, the shortcut and Preferences ▸ Hierarchical Keywording follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text; `en.json` holds only the English plural forms. Your keywords, and the new-keyword name once it's in the tree, stay as they are, and Undo's step names stay in English, because they are saved with the edit.
+
 ## Development
 
 ```

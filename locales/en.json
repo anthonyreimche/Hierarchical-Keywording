@@ -1,0 +1,42 @@
+{
+  "{count} photos — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} photo — click to filter, Ctrl+click to add to filter",
+    "other": "{count} photos — click to filter, Ctrl+click to add to filter"
+  },
+  "{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} photo ({deep} incl. children) — click to filter, Ctrl+click to add to filter",
+    "other": "{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter"
+  },
+  "{count} keywords": {
+    "one": "{count} keyword",
+    "other": "{count} keywords"
+  },
+  "{count} photos": {
+    "one": "{count} photo",
+    "other": "{count} photos"
+  },
+  "Deletes {keywords} and removes their tags from {photos}.": {
+    "one": "Deletes {keywords} and removes its tags from {photos}.",
+    "other": "Deletes {keywords} and removes their tags from {photos}."
+  },
+  "Deletes {keywords} (no photos are tagged with them).": {
+    "one": "Deletes {keywords} (no photos are tagged with it).",
+    "other": "Deletes {keywords} (no photos are tagged with them)."
+  },
+  "Filtering by {count} keywords": {
+    "one": "Filtering by {count} keyword",
+    "other": "Filtering by {count} keywords"
+  },
+  "Tagged {count} photos with \"{name}\"": {
+    "one": "Tagged {count} photo with \"{name}\"",
+    "other": "Tagged {count} photos with \"{name}\""
+  },
+  "Applied {count} keywords to {photos} photos": {
+    "one": "Applied {count} keyword to {photos} photos",
+    "other": "Applied {count} keywords to {photos} photos"
+  },
+  "Imported {added} new, merged {merged} existing — {count} lines skipped": {
+    "one": "Imported {added} new, merged {merged} existing — {count} line skipped",
+    "other": "Imported {added} new, merged {merged} existing — {count} lines skipped"
+  }
+}

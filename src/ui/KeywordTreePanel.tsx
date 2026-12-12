@@ -4,7 +4,7 @@
 // re-parents it to the top level.
 
 import type { ReactElement } from "react";
-import { React, ui } from "../runtime";
+import { React, api, ui } from "../runtime";
 import { keyOf } from "../model/names.ts";
 import { matchesSearch, searchNeedle, unfiledMatching } from "../model/search.ts";
 import { createNode, indexTree, type KeywordNode } from "../model/tree.ts";
@@ -42,6 +42,7 @@ export function KeywordTreePanel(): ReactElement {
   const expanded = kw((s) => s.expanded);
   const filterKeys = kw((s) => s.filterKeys);
   const editingKey = kw((s) => s.editingKey);
+  const t = api.i18n.useT();
   const targets = useTargetPhotos();
   const counts = useKeywordCounts();
   const targetCounts = React.useMemo(() => targetKeyCounts(targets), [targets]);
@@ -123,31 +124,31 @@ export function KeywordTreePanel(): ReactElement {
     const haveTargets = targetIds().length > 0;
     if (isUnfiled) {
       return [
-        { label: "Add to keyword tree", onClick: () => { addRootKeyword(name); ui.notify(`Added "${name}" to the tree`); } },
-        { label: "Filter by this", onClick: () => toggleFilterKey(data.key, false) },
+        { label: t("Add to keyword tree"), onClick: () => { addRootKeyword(name); ui.notify(t('Added "{name}" to the tree', { name })); } },
+        { label: t("Filter by this"), onClick: () => toggleFilterKey(data.key, false) },
         {
-          label: "Remove from selection",
+          label: t("Remove from selection"),
           disabled: !haveTargets,
-          onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`)),
+          onClick: () => void removeFromTargets(data.key).then(() => ui.notify(t('Removed "{name}"', { name }))),
         },
       ];
     }
     return [
-      { label: "New child keyword", onClick: () => setRenamingKey(createChild(data.key)) },
-      { label: "Rename", onClick: () => setRenamingKey(data.key) },
-      { label: "Edit details…", onClick: () => { setArmDelete(false); setEditing(data.key); } },
+      { label: t("New child keyword"), onClick: () => setRenamingKey(createChild(data.key)) },
+      { label: t("Rename"), onClick: () => setRenamingKey(data.key) },
+      { label: t("Edit details…"), onClick: () => { setArmDelete(false); setEditing(data.key); } },
       {
-        label: "Apply to selection",
+        label: t("Apply to selection"),
         disabled: !haveTargets,
-        onClick: () => void applyPaths([[name]]).then(() => ui.notify(`Applied "${name}"`)),
+        onClick: () => void applyPaths([[name]]).then(() => ui.notify(t('Applied "{name}"', { name }))),
       },
       {
-        label: "Remove from selection",
+        label: t("Remove from selection"),
         disabled: !haveTargets,
-        onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`)),
+        onClick: () => void removeFromTargets(data.key).then(() => ui.notify(t('Removed "{name}"', { name }))),
       },
-      { label: "Filter by this", onClick: () => toggleFilterKey(data.key, false) },
-      { label: "Delete…", danger: true, onClick: () => { setArmDelete(true); setEditing(data.key); } },
+      { label: t("Filter by this"), onClick: () => toggleFilterKey(data.key, false) },
+      { label: t("Delete…"), danger: true, onClick: () => { setArmDelete(true); setEditing(data.key); } },
     ];
   };
 
@@ -155,14 +156,16 @@ export function KeywordTreePanel(): ReactElement {
     const { stats, parsed } = importLrText(await file.text());
     if (parsed.keywordCount === 0) {
       ui.notify({
-        message: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?",
+        message: parsed.errors[0] ?? t("No keywords found — is this a Lightroom keyword list?"),
         tone: "warning",
       });
       return;
     }
-    const skipped = parsed.errors.length ? ` — ${parsed.errors.length} line(s) skipped` : "";
+    const counts = { added: stats.added, merged: stats.merged, count: parsed.errors.length };
     ui.notify({
-      message: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`,
+      message: parsed.errors.length
+        ? t("Imported {added} new, merged {merged} existing — {count} lines skipped", counts)
+        : t("Imported {added} new, merged {merged} existing", counts),
       tone: parsed.errors.length ? "warning" : "info",
     });
   };
@@ -170,11 +173,11 @@ export function KeywordTreePanel(): ReactElement {
   const onExport = () => {
     saveKeywordList().then(
       (outcome) => {
-        if (outcome === "empty") ui.notify({ message: "The keyword tree is empty", tone: "warning" });
+        if (outcome === "empty") ui.notify({ message: t("The keyword tree is empty"), tone: "warning" });
       },
       (err: unknown) => {
         ui.notify({
-          message: `Couldn't save the keyword list: ${err instanceof Error ? err.message : String(err)}`,
+          message: t("Couldn't save the keyword list: {reason}", { reason: err instanceof Error ? err.message : String(err) }),
           tone: "warning",
         });
       },
@@ -203,21 +206,19 @@ export function KeywordTreePanel(): ReactElement {
 
         {filterKeys.length > 0 && (
           <ui.Row gap={6} align="center">
-            <ui.Text tone="secondary">
-              Filtering by {filterKeys.length} keyword{filterKeys.length > 1 ? "s" : ""}
-            </ui.Text>
+            <ui.Text tone="secondary">{t("Filtering by {count} keywords", { count: filterKeys.length })}</ui.Text>
             <ui.Button variant="ghost" size="sm" onClick={clearFilter}>
-              Clear
+              {t("Clear")}
             </ui.Button>
           </ui.Row>
         )}
 
         {!treeIsEmpty && (
-          <ui.TextInput value={search} onChange={setSearch} placeholder="Search keywords…" />
+          <ui.TextInput value={search} onChange={setSearch} placeholder={t("Search keywords…")} />
         )}
 
         {treeIsEmpty && unfiled.length === 0 ? (
-          <ui.Text tone="muted">No keywords yet</ui.Text>
+          <ui.Text tone="muted">{t("No keywords yet")}</ui.Text>
         ) : (
           <div>
             {rows.map(({ data, hasChildren, expanded: isExpanded }) => (
@@ -249,7 +250,7 @@ export function KeywordTreePanel(): ReactElement {
             ))}
             {noMatches && (
               <div style={{ padding: "4px 0" }}>
-                <ui.Text tone="muted">No keywords match "{search}"</ui.Text>
+                <ui.Text tone="muted">{t('No keywords match "{search}"', { search })}</ui.Text>
               </div>
             )}
           </div>
@@ -257,7 +258,7 @@ export function KeywordTreePanel(): ReactElement {
 
         {shownUnfiled.length > 0 && (
           <ui.Section
-            title={<span title="Keywords on photos in this catalogue that aren't in your tree yet">Unfiled</span>}
+            title={<span title={t("Keywords on photos in this catalogue that aren't in your tree yet")}>{t("Unfiled")}</span>}
           >
             <div>
               {shownUnfiled.map(({ key, display, count }) => (
@@ -285,27 +286,27 @@ export function KeywordTreePanel(): ReactElement {
           <ui.Button
             variant="ghost"
             size="sm"
-            title="Create a top-level keyword"
+            title={t("Create a top-level keyword")}
             onClick={() => setRenamingKey(createChild(null))}
           >
-            + New
+            {t("+ New")}
           </ui.Button>
           <ui.Row gap={6}>
             <ui.Button
               variant="ghost"
               size="sm"
-              title="Import a Lightroom keyword list (.txt)"
+              title={t("Import a Lightroom keyword list (.txt)")}
               onClick={() => fileRef.current?.click()}
             >
-              Import…
+              {t("Import…")}
             </ui.Button>
             <ui.Button
               variant="ghost"
               size="sm"
-              title="Export the tree as a Lightroom keyword list (.txt)"
+              title={t("Export the tree as a Lightroom keyword list (.txt)")}
               onClick={onExport}
             >
-              Export
+              {t("Export")}
             </ui.Button>
           </ui.Row>
         </ui.Row>

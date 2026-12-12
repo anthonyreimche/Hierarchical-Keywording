@@ -1,24 +1,32 @@
-// Phrases for the two-step delete preview, agreeing in number with how many
-// keywords and photos the delete touches.
+// The two-step delete preview: one sentence agreeing in number with how many
+// keywords and photos the delete touches, in parts so the counts can be bold.
+
+import { english, type Translate } from "./words.ts";
 
 export interface DeleteCounts {
   keywordCount: number;
   photoCount: number;
 }
 
-export interface DeleteWording {
-  keywords: string;
-  photos: string;
-  removes: string;
-  untagged: string;
+export interface WordingPart {
+  text: string;
+  strong?: boolean;
 }
 
-export function deletePreviewWording({ keywordCount, photoCount }: DeleteCounts): DeleteWording {
-  const single = keywordCount === 1;
-  return {
-    keywords: `${keywordCount} keyword${single ? "" : "s"}`,
-    photos: `${photoCount} photo${photoCount === 1 ? "" : "s"}`,
-    removes: `and removes ${single ? "its" : "their"} tags from`,
-    untagged: `(no photos are tagged with ${single ? "it" : "them"}).`,
+const COUNTS = /(\{keywords\}|\{photos\})/;
+
+export function deletePreviewWording({ keywordCount, photoCount }: DeleteCounts, t: Translate = english): WordingPart[] {
+  const counts: Record<string, string> = {
+    "{keywords}": t("{count} keywords", { count: keywordCount }),
+    "{photos}": t("{count} photos", { count: photoCount }),
   };
+  // The sentence keeps its count placeholders, so each count can sit in it as a part of its own.
+  const sentence =
+    photoCount > 0
+      ? t("Deletes {keywords} and removes their tags from {photos}.", { count: keywordCount, keywords: "{keywords}", photos: "{photos}" })
+      : t("Deletes {keywords} (no photos are tagged with them).", { count: keywordCount, keywords: "{keywords}" });
+  return sentence
+    .split(COUNTS)
+    .filter((piece) => piece !== "")
+    .map((piece) => (piece in counts ? { text: counts[piece], strong: true } : { text: piece }));
 }

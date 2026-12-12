@@ -1,0 +1,119 @@
+{
+  "Hierarchical Keywording": "Hierarchical Keywording",
+  "Keyword Tree": "Arborescence des mots-clés",
+  "Focus keyword tree entry": "Activer la saisie de l'arborescence des mots-clés",
+  "Add keywords…": "Ajouter des mots-clés…",
+  "Add keywords… ({count})": "Ajouter des mots-clés… ({count})",
+  "Also tag ancestor keywords on photos": "Appliquer aussi les mots-clés parents aux photos",
+  "Applying \"Eagle\" under Animals > Birds writes all three keywords onto the photo. Keeps the full hierarchy visible to apps that only read flat keywords; when off, parents stay implied by the tree.": "Appliquer « Aigle » sous Animaux > Oiseaux écrit les trois mots-clés sur la photo. La hiérarchie complète reste ainsi visible pour les applications qui ne lisent que des mots-clés simples ; désactivé, les parents restent implicites dans l'arborescence.",
+  "Taking a suggestion applies it": "Choisir une suggestion l'applique",
+  "When off, taking a suggestion only completes the keyword in the field, and Enter applies it.": "Désactivé, choisir une suggestion complète seulement le mot-clé dans le champ, et Entrée l'applique.",
+  "empty name": "nom vide",
+  "\"{character}\" is not allowed in keyword names": "« {character} » n'est pas autorisé dans les noms de mots-clés",
+  "\"{term}\": {problem}": "« {term} » : {problem}",
+  "line {line}: synonym \"{name}\" has no keyword above it": "ligne {line} : le synonyme « {name} » n'a aucun mot-clé au-dessus",
+  "line {line}: {problem}": "ligne {line} : {problem}",
+  "line {line}: \"{name}\" skips an indentation level": "ligne {line} : « {name} » saute un niveau d'indentation",
+  "(top level)": "(niveau supérieur)",
+  "{count} photos — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} photo — cliquez pour filtrer, Ctrl+clic pour ajouter au filtre",
+    "other": "{count} photos — cliquez pour filtrer, Ctrl+clic pour ajouter au filtre"
+  },
+  "{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} photo ({deep} avec les enfants) — cliquez pour filtrer, Ctrl+clic pour ajouter au filtre",
+    "other": "{count} photos ({deep} avec les enfants) — cliquez pour filtrer, Ctrl+clic pour ajouter au filtre"
+  },
+  "{count} keywords": {
+    "one": "{count} mot-clé",
+    "other": "{count} mots-clés"
+  },
+  "{count} photos": {
+    "one": "{count} photo",
+    "other": "{count} photos"
+  },
+  "Deletes {keywords} and removes their tags from {photos}.": {
+    "one": "Supprime {keywords} et retire son marquage de {photos}.",
+    "other": "Supprime {keywords} et retire leur marquage de {photos}."
+  },
+  "Deletes {keywords} (no photos are tagged with them).": {
+    "one": "Supprime {keywords} (aucune photo n'en est marquée).",
+    "other": "Supprime {keywords} (aucune photo n'en est marquée)."
+  },
+  "No photo selected": "Aucune photo sélectionnée",
+  "Keyword no longer exists": "Le mot-clé n'existe plus",
+  "Couldn't rename \"{name}\": {reason}": "Impossible de renommer « {name} » : {reason}",
+  "Renamed to \"{name}\", but the old spelling may remain on some photos: {reason}": "Renommé en « {name} », mais l'ancienne graphie peut rester sur certaines photos : {reason}",
+  "Merged into \"{name}\"": "Fusionné dans « {name} »",
+  "Couldn't delete \"{name}\": {reason}": "Impossible de supprimer « {name} » : {reason}",
+  "New Keyword": "Nouveau mot-clé",
+  "New Keyword {number}": "Nouveau mot-clé {number}",
+  "Add to keyword tree": "Ajouter à l'arborescence",
+  "Filter by this": "Filtrer par ce mot-clé",
+  "Remove from selection": "Retirer de la sélection",
+  "New child keyword": "Nouveau mot-clé enfant",
+  "Rename": "Renommer",
+  "Edit details…": "Modifier les détails…",
+  "Apply to selection": "Appliquer à la sélection",
+  "Delete…": "Supprimer…",
+  "Added \"{name}\" to the tree": "« {name} » ajouté à l'arborescence",
+  "Removed \"{name}\"": "« {name} » retiré",
+  "Applied \"{name}\"": "« {name} » appliqué",
+  "No keywords found — is this a Lightroom keyword list?": "Aucun mot-clé trouvé — s'agit-il bien d'une liste de mots-clés Lightroom ?",
+  "Imported {added} new, merged {merged} existing": "{added} importés, {merged} existants fusionnés",
+  "Imported {added} new, merged {merged} existing — {count} lines skipped": {
+    "one": "{added} importés, {merged} existants fusionnés — {count} ligne ignorée",
+    "other": "{added} importés, {merged} existants fusionnés — {count} lignes ignorées"
+  },
+  "The keyword tree is empty": "L'arborescence des mots-clés est vide",
+  "Couldn't save the keyword list: {reason}": "Impossible d'enregistrer la liste de mots-clés : {reason}",
+  "Filtering by {count} keywords": {
+    "one": "Filtre sur {count} mot-clé",
+    "other": "Filtre sur {count} mots-clés"
+  },
+  "Clear": "Effacer",
+  "Search keywords…": "Rechercher des mots-clés…",
+  "No keywords yet": "Aucun mot-clé pour l'instant",
+  "No keywords match \"{search}\"": "Aucun mot-clé ne correspond à « {search} »",
+  "Keywords on photos in this catalogue that aren't in your tree yet": "Mots-clés présents sur des photos de ce catalogue qui ne sont pas encore dans votre arborescence",
+  "Unfiled": "Non classés",
+  "Create a top-level keyword": "Créer un mot-clé de niveau supérieur",
+  "+ New": "+ Nouveau",
+  "Import a Lightroom keyword list (.txt)": "Importer une liste de mots-clés Lightroom (.txt)",
+  "Import…": "Importer…",
+  "Export the tree as a Lightroom keyword list (.txt)": "Exporter l'arborescence en liste de mots-clés Lightroom (.txt)",
+  "Export": "Exporter",
+  "Tagged {count} photos with \"{name}\"": {
+    "one": "{count} photo marquée avec « {name} »",
+    "other": "{count} photos marquées avec « {name} »"
+  },
+  "Can't move a keyword into its own branch": "Impossible de déplacer un mot-clé dans sa propre branche",
+  "Collapse": "Réduire",
+  "Expand": "Développer",
+  "Remove from selected photos": "Retirer des photos sélectionnées",
+  "Apply to selected photos": "Appliquer aux photos sélectionnées",
+  "Synonyms: {synonyms}": "Synonymes : {synonyms}",
+  "Excluded from export": "Exclu de l'exportation",
+  "Keyword menu": "Menu du mot-clé",
+  "Synonym \"{name}\": {problem}": "Synonyme « {name} » : {problem}",
+  "Synonyms": "Synonymes",
+  "Comma-separated; matched by autocomplete and search": "Séparés par des virgules ; pris en compte par la saisie semi-automatique et la recherche",
+  "Include on export": "Inclure à l'exportation",
+  "Export parent keywords": "Exporter les mots-clés parents",
+  "Export synonyms": "Exporter les synonymes",
+  "Parent": "Parent",
+  "Parent keyword": "Mot-clé parent",
+  "Delete": "Supprimer",
+  "Cancel": "Annuler",
+  "Done": "Terminé",
+  "synonym of {path}": "synonyme de {path}",
+  "unfiled": "non classé",
+  "Applied {count} keywords to {photos} photos": {
+    "one": "{count} mot-clé appliqué à {photos} photos",
+    "other": "{count} mots-clés appliqués à {photos} photos"
+  },
+  "Applied {names}": "Appliqué : {names}",
+  "Created {names} (no photo selected)": "Créé : {names} (aucune photo sélectionnée)",
+  "Add keywords to {count} photos…": "Ajouter des mots-clés à {count} photos…",
+  "Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy": "Séparez les mots-clés par des virgules ; tapez Nature > Oiseaux > Aigle pour créer une hiérarchie",
+  "Apply \"{name}\"": "Appliquer « {name} »"
+}

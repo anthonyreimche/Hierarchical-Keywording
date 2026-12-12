@@ -1,13 +1,13 @@
 {
   "name": "safelight-hierarchical-keywording",
   "private": true,
-  "version": "1.0.5",
+  "version": "1.1.0",
   "description": "Hierarchical keyword tree, tree-aware filtering, and Lightroom keyword-list interchange for SafeLight.",
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "install-local": "node scripts/install.mjs",
-    "test": "node --experimental-strip-types src/model/tree.test.ts && node --experimental-strip-types src/model/paths.test.ts && node --experimental-strip-types src/model/lr-text.test.ts && node --experimental-strip-types src/model/xmp-learn.test.ts && node --experimental-strip-types src/model/suggest.test.ts && node --experimental-strip-types src/model/delete-wording.test.ts && node --experimental-strip-types src/model/count-wording.test.ts && node --experimental-strip-types src/model/parent-choices.test.ts && node --experimental-strip-types src/model/search.test.ts && node --experimental-strip-types src/store.test.ts && node --experimental-strip-types src/source.test.ts",
+    "test": "node --experimental-strip-types src/model/tree.test.ts && node --experimental-strip-types src/model/paths.test.ts && node --experimental-strip-types src/model/lr-text.test.ts && node --experimental-strip-types src/model/xmp-learn.test.ts && node --experimental-strip-types src/model/suggest.test.ts && node --experimental-strip-types src/model/delete-wording.test.ts && node --experimental-strip-types src/model/count-wording.test.ts && node --experimental-strip-types src/model/parent-choices.test.ts && node --experimental-strip-types src/model/search.test.ts && node --experimental-strip-types src/store.test.ts && node --experimental-strip-types src/source.test.ts && node --experimental-strip-types src/i18n.test.ts",
     "smoke": "node scripts/build.mjs && node smoke.mjs && node render-smoke.mjs",
     "typecheck": "tsc --noEmit"
   },

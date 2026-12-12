@@ -23,6 +23,7 @@ import {
   type TreeIndex,
 } from "./model/tree.ts";
 import { parseLrText, serializeLrText, type ParsedLrText } from "./model/lr-text.ts";
+import type { Translate } from "./model/words.ts";
 
 export const SETTING_TAG_ANCESTORS = "tagAncestors";
 export const SETTING_APPLY_TAKEN_SUGGESTION = "applyTakenSuggestion";
@@ -30,6 +31,9 @@ const SETTING_TREE = "tree";
 const SETTING_PANEL_UI = "panelUi";
 const PERSIST_DELAY_MS = 300;
 const RECENT_LIMIT = 12;
+
+/** The model's words in the interface's language. */
+const say: Translate = (key, values) => api.i18n.t(key, values);
 
 export interface HKState {
   revision: number;
@@ -180,7 +184,7 @@ export async function applyPaths(paths: string[][], ids: string[] = targetIds())
   const { roots } = kw.getState();
   const leafKeys: string[] = [];
   for (const path of paths) {
-    const { leaf, createdNames, problem } = ensurePath(roots, path);
+    const { leaf, createdNames, problem } = ensurePath(roots, path, say);
     if (problem || !leaf) {
       if (problem) result.errors.push(problem);
       continue;
@@ -205,7 +209,7 @@ export async function applyPaths(paths: string[][], ids: string[] = targetIds())
       result.errors.push(String(err));
     }
   } else if (ids.length === 0 && leafKeys.length > 0) {
-    result.errors.push("No photo selected");
+    result.errors.push(api.i18n.t("No photo selected"));
   }
 
   bump();
@@ -335,10 +339,10 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
   const before = occurrences(new Set([key]));
   const oldName = indexTree(roots).get(key)?.node.name ?? key;
   const snapshot = structuredClone(roots);
-  const res = renameNode(roots, key, newName);
+  const res = renameNode(roots, key, newName, say);
 
   if (res.kind === "invalid") return { ok: false, message: res.reason, tone: "warning" };
-  if (res.kind === "missing") return { ok: false, message: "Keyword no longer exists", tone: "warning" };
+  if (res.kind === "missing") return { ok: false, message: api.i18n.t("Keyword no longer exists"), tone: "warning" };
 
   const finalName = res.kind === "merged" ? res.into : indexTree(roots).get(keyOf(normalizeKeywordName(newName)))?.node.name;
   let warning: string | null = null;
@@ -352,7 +356,7 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
         try {
           await catalog.addKeywords(before.ids, [finalName]);
         } catch (err) {
-          return `Couldn't rename "${oldName}": ${String(err)}`;
+          return api.i18n.t('Couldn\'t rename "{name}": {reason}', { name: oldName, reason: String(err) });
         }
         // Core matches keywords exactly, so only spellings other than the final one go.
         const stale = before.variants.filter((v) => v !== finalName);
@@ -360,7 +364,10 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
           try {
             await catalog.removeKeywords(before.ids, stale);
           } catch (err) {
-            warning = `Renamed to "${finalName}", but the old spelling may remain on some photos: ${String(err)}`;
+            warning = api.i18n.t('Renamed to "{name}", but the old spelling may remain on some photos: {reason}', {
+              name: finalName,
+              reason: String(err),
+            });
           }
         }
         return null;
@@ -395,7 +402,7 @@ export async function renameNodeAction(key: string, newName: string): Promise<Re
   bump();
   return {
     ok: true,
-    message: warning ?? (res.kind === "merged" ? `Merged into "${res.into}"` : null),
+    message: warning ?? (res.kind === "merged" ? api.i18n.t('Merged into "{name}"', { name: res.into }) : null),
     tone: warning ? "warning" : "info",
   };
 }
@@ -436,7 +443,7 @@ export async function deleteNodeAction(key: string): Promise<string | null> {
       );
     } catch (err) {
       restoreTree(snapshot);
-      return `Couldn't delete "${names[0]}": ${String(err)}`;
+      return api.i18n.t('Couldn\'t delete "{name}": {reason}', { name: names[0], reason: String(err) });
     }
   }
   kw.setState((s) => ({
@@ -472,8 +479,8 @@ export function addRootKeyword(name: string): void {
 export function createChild(parentKey: string | null): string {
   const { roots } = kw.getState();
   const index = indexTree(roots);
-  let name = "New Keyword";
-  for (let n = 2; index.has(keyOf(name)); n++) name = `New Keyword ${n}`;
+  let name = api.i18n.t("New Keyword");
+  for (let n = 2; index.has(keyOf(name)); n++) name = api.i18n.t("New Keyword {number}", { number: n });
   const parent = parentKey ? index.get(parentKey)?.node ?? null : null;
   mergeForest(roots, [createNode(name)], index, parent);
   if (parentKey) expandNode(parentKey);
@@ -564,7 +571,7 @@ export interface ImportOutcome {
 }
 
 export function importLrText(text: string): ImportOutcome {
-  const parsed = parseLrText(text);
+  const parsed = parseLrText(text, say);
   const stats = mergeForest(kw.getState().roots, parsed.roots);
   if (stats.added > 0 || stats.merged > 0) {
     persistTree();

@@ -1,0 +1,119 @@
+{
+  "Hierarchical Keywording": "Hierarchical Keywording",
+  "Keyword Tree": "Stichwortbaum",
+  "Focus keyword tree entry": "Eingabe des Stichwortbaums fokussieren",
+  "Add keywords…": "Stichwörter hinzufügen …",
+  "Add keywords… ({count})": "Stichwörter hinzufügen … ({count})",
+  "Also tag ancestor keywords on photos": "Übergeordnete Stichwörter ebenfalls auf Fotos setzen",
+  "Applying \"Eagle\" under Animals > Birds writes all three keywords onto the photo. Keeps the full hierarchy visible to apps that only read flat keywords; when off, parents stay implied by the tree.": "Wenn Sie „Adler“ unter Tiere > Vögel zuweisen, werden alle drei Stichwörter auf das Foto geschrieben. So bleibt die ganze Hierarchie für Apps sichtbar, die nur einfache Stichwörter lesen; ist die Option aus, ergeben sich die übergeordneten Stichwörter aus dem Baum.",
+  "Taking a suggestion applies it": "Übernommener Vorschlag wird zugewiesen",
+  "When off, taking a suggestion only completes the keyword in the field, and Enter applies it.": "Ist die Option aus, ergänzt ein übernommener Vorschlag nur das Stichwort im Feld, und die Eingabetaste weist es zu.",
+  "empty name": "leerer Name",
+  "\"{character}\" is not allowed in keyword names": "„{character}“ ist in Stichwortnamen nicht erlaubt",
+  "\"{term}\": {problem}": "„{term}“: {problem}",
+  "line {line}: synonym \"{name}\" has no keyword above it": "Zeile {line}: Über dem Synonym „{name}“ steht kein Stichwort",
+  "line {line}: {problem}": "Zeile {line}: {problem}",
+  "line {line}: \"{name}\" skips an indentation level": "Zeile {line}: „{name}“ überspringt eine Einrückungsebene",
+  "(top level)": "(oberste Ebene)",
+  "{count} photos — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} Foto – zum Filtern klicken, mit Strg+Klick zum Filter hinzufügen",
+    "other": "{count} Fotos – zum Filtern klicken, mit Strg+Klick zum Filter hinzufügen"
+  },
+  "{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter": {
+    "one": "{count} Foto ({deep} mit untergeordneten) – zum Filtern klicken, mit Strg+Klick zum Filter hinzufügen",
+    "other": "{count} Fotos ({deep} mit untergeordneten) – zum Filtern klicken, mit Strg+Klick zum Filter hinzufügen"
+  },
+  "{count} keywords": {
+    "one": "{count} Stichwort",
+    "other": "{count} Stichwörter"
+  },
+  "{count} photos": {
+    "one": "{count} Foto",
+    "other": "{count} Fotos"
+  },
+  "Deletes {keywords} and removes their tags from {photos}.": {
+    "one": "Löscht {keywords} und entfernt es von {photos}.",
+    "other": "Löscht {keywords} und entfernt sie von {photos}."
+  },
+  "Deletes {keywords} (no photos are tagged with them).": {
+    "one": "Löscht {keywords} (kein Foto trägt es).",
+    "other": "Löscht {keywords} (kein Foto trägt sie)."
+  },
+  "No photo selected": "Kein Foto ausgewählt",
+  "Keyword no longer exists": "Das Stichwort existiert nicht mehr",
+  "Couldn't rename \"{name}\": {reason}": "„{name}“ konnte nicht umbenannt werden: {reason}",
+  "Renamed to \"{name}\", but the old spelling may remain on some photos: {reason}": "In „{name}“ umbenannt, aber die alte Schreibweise kann auf einigen Fotos bleiben: {reason}",
+  "Merged into \"{name}\"": "Mit „{name}“ zusammengeführt",
+  "Couldn't delete \"{name}\": {reason}": "„{name}“ konnte nicht gelöscht werden: {reason}",
+  "New Keyword": "Neues Stichwort",
+  "New Keyword {number}": "Neues Stichwort {number}",
+  "Add to keyword tree": "Zum Stichwortbaum hinzufügen",
+  "Filter by this": "Danach filtern",
+  "Remove from selection": "Aus Auswahl entfernen",
+  "New child keyword": "Neues untergeordnetes Stichwort",
+  "Rename": "Umbenennen",
+  "Edit details…": "Details bearbeiten …",
+  "Apply to selection": "Auf Auswahl anwenden",
+  "Delete…": "Löschen …",
+  "Added \"{name}\" to the tree": "„{name}“ zum Baum hinzugefügt",
+  "Removed \"{name}\"": "„{name}“ entfernt",
+  "Applied \"{name}\"": "„{name}“ zugewiesen",
+  "No keywords found — is this a Lightroom keyword list?": "Keine Stichwörter gefunden – ist das eine Lightroom-Stichwortliste?",
+  "Imported {added} new, merged {merged} existing": "{added} neu importiert, {merged} vorhandene zusammengeführt",
+  "Imported {added} new, merged {merged} existing — {count} lines skipped": {
+    "one": "{added} neu importiert, {merged} vorhandene zusammengeführt – {count} Zeile übersprungen",
+    "other": "{added} neu importiert, {merged} vorhandene zusammengeführt – {count} Zeilen übersprungen"
+  },
+  "The keyword tree is empty": "Der Stichwortbaum ist leer",
+  "Couldn't save the keyword list: {reason}": "Die Stichwortliste konnte nicht gespeichert werden: {reason}",
+  "Filtering by {count} keywords": {
+    "one": "Gefiltert nach {count} Stichwort",
+    "other": "Gefiltert nach {count} Stichwörtern"
+  },
+  "Clear": "Löschen",
+  "Search keywords…": "Stichwörter suchen …",
+  "No keywords yet": "Noch keine Stichwörter",
+  "No keywords match \"{search}\"": "Keine Stichwörter passen zu „{search}“",
+  "Keywords on photos in this catalogue that aren't in your tree yet": "Stichwörter auf Fotos in diesem Katalog, die noch nicht in Ihrem Baum sind",
+  "Unfiled": "Nicht einsortiert",
+  "Create a top-level keyword": "Stichwort auf oberster Ebene erstellen",
+  "+ New": "+ Neu",
+  "Import a Lightroom keyword list (.txt)": "Lightroom-Stichwortliste importieren (.txt)",
+  "Import…": "Importieren …",
+  "Export the tree as a Lightroom keyword list (.txt)": "Baum als Lightroom-Stichwortliste exportieren (.txt)",
+  "Export": "Exportieren",
+  "Tagged {count} photos with \"{name}\"": {
+    "one": "{count} Foto mit „{name}“ verschlagwortet",
+    "other": "{count} Fotos mit „{name}“ verschlagwortet"
+  },
+  "Can't move a keyword into its own branch": "Ein Stichwort kann nicht in seinen eigenen Zweig verschoben werden",
+  "Collapse": "Einklappen",
+  "Expand": "Ausklappen",
+  "Remove from selected photos": "Von ausgewählten Fotos entfernen",
+  "Apply to selected photos": "Auf ausgewählte Fotos anwenden",
+  "Synonyms: {synonyms}": "Synonyme: {synonyms}",
+  "Excluded from export": "Vom Export ausgeschlossen",
+  "Keyword menu": "Stichwortmenü",
+  "Synonym \"{name}\": {problem}": "Synonym „{name}“: {problem}",
+  "Synonyms": "Synonyme",
+  "Comma-separated; matched by autocomplete and search": "Durch Kommas getrennt; werden von Autovervollständigung und Suche berücksichtigt",
+  "Include on export": "Beim Export einschließen",
+  "Export parent keywords": "Übergeordnete Stichwörter exportieren",
+  "Export synonyms": "Synonyme exportieren",
+  "Parent": "Übergeordnet",
+  "Parent keyword": "Übergeordnetes Stichwort",
+  "Delete": "Löschen",
+  "Cancel": "Abbrechen",
+  "Done": "Fertig",
+  "synonym of {path}": "Synonym von {path}",
+  "unfiled": "nicht einsortiert",
+  "Applied {count} keywords to {photos} photos": {
+    "one": "{count} Stichwort {photos} Fotos zugewiesen",
+    "other": "{count} Stichwörter {photos} Fotos zugewiesen"
+  },
+  "Applied {names}": "Zugewiesen: {names}",
+  "Created {names} (no photo selected)": "Erstellt: {names} (kein Foto ausgewählt)",
+  "Add keywords to {count} photos…": "Stichwörter zu {count} Fotos hinzufügen …",
+  "Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy": "Stichwörter durch Kommas trennen; geben Sie Natur > Vögel > Adler ein, um eine Hierarchie anzulegen",
+  "Apply \"{name}\"": "„{name}“ zuweisen"
+}

@@ -4,7 +4,7 @@
 // both other keyword rows and photo drags from the Library grid.
 
 import type { DragEvent, ReactElement } from "react";
-import { React, ui } from "../runtime";
+import { React, api, ui } from "../runtime";
 import type { KeywordNode } from "../model/tree.ts";
 import { countButtonTitle } from "../model/count-wording.ts";
 import {
@@ -44,6 +44,7 @@ export interface TreeRowProps {
 
 export function TreeRow(props: TreeRowProps): ReactElement {
   const { data, hasChildren, expanded, checkState, count, deepCount, filterActive } = props;
+  const t = api.i18n.useT();
   const [hover, setHover] = React.useState(false);
   const [dropping, setDropping] = React.useState(false);
 
@@ -77,7 +78,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
             const ids = JSON.parse(photoJson) as string[];
             if (Array.isArray(ids) && ids.length > 0) {
               void applyPaths([[data.node.name]], ids).then(() =>
-                ui.notify(`Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`),
+                ui.notify(t('Tagged {count} photos with "{name}"', { count: ids.length, name: data.node.name })),
               );
             }
           } catch {
@@ -87,7 +88,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
         }
         const dragged = e.dataTransfer.getData(DND_KEYWORD);
         if (dragged && dragged !== data.key && !moveNodeAction(dragged, data.key)) {
-          ui.notify({ message: "Can't move a keyword into its own branch", tone: "warning" });
+          ui.notify({ message: t("Can't move a keyword into its own branch"), tone: "warning" });
         }
       }}
       onMouseEnter={() => setHover(true)}
@@ -110,7 +111,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
       {hasChildren ? (
         <span
           onClick={() => toggleExpanded(data.key)}
-          title={expanded ? "Collapse" : "Expand"}
+          title={expanded ? t("Collapse") : t("Expand")}
           style={{
             width: 14,
             textAlign: "center",
@@ -131,7 +132,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
         checked={checkState === "on" ? true : checkState === "mixed" ? "mixed" : false}
         onChange={() => void toggleOnTargets(data.key)}
         ariaLabel={data.node.name}
-        title={checkState === "on" ? "Remove from selected photos" : "Apply to selected photos"}
+        title={checkState === "on" ? t("Remove from selected photos") : t("Apply to selected photos")}
       />
 
       {props.renaming ? (
@@ -149,11 +150,11 @@ export function TreeRow(props: TreeRowProps): ReactElement {
           <ui.Text
             tone={props.unfiled ? "secondary" : "primary"}
             truncate
-            title={data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : undefined}
+            title={data.node.synonyms.length > 0 ? t("Synonyms: {synonyms}", { synonyms: data.node.synonyms.join(", ") }) : undefined}
           >
             {data.node.name}
             {!data.node.includeOnExport && (
-              <span title="Excluded from export" style={{ color: ui.tokens.textMuted }}>
+              <span title={t("Excluded from export")} style={{ color: ui.tokens.textMuted }}>
                 {" "}
                 ⊘
               </span>
@@ -166,7 +167,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
         variant="ghost"
         size="sm"
         active={filterActive}
-        title={countButtonTitle(count, deepCount)}
+        title={countButtonTitle(count, deepCount, t)}
         onClick={(e) => toggleFilterKey(data.key, e.ctrlKey || e.metaKey)}
       >
         {count}
@@ -175,7 +176,7 @@ export function TreeRow(props: TreeRowProps): ReactElement {
       <ui.Button
         variant="ghost"
         size="sm"
-        title="Keyword menu"
+        title={t("Keyword menu")}
         onClick={(e) => props.onOpenMenu(e, data)}
         style={{ visibility: hover ? "visible" : "hidden" }}
       >

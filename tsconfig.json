@@ -13,7 +13,8 @@
     "noUnusedParameters": true,
     "jsx": "react",
     "jsxFactory": "React.createElement",
-    "jsxFragmentFactory": "React.Fragment"
+    "jsxFragmentFactory": "React.Fragment",
+    "resolveJsonModule": true
   },
   "include": ["src"],
   "//": "Test files are runnable Node scripts (node --experimental-strip-types); they use Node globals and are validated by running, not by tsc.",

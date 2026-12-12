@@ -3,6 +3,7 @@
 // and checks registration shape, sidecar hierarchy learning, the keyword
 // override returned to the import pipeline, and teardown flushing.
 import assert from "node:assert";
+import en from "./locales/en.json" with { type: "json" };
 
 globalThis.window ??= globalThis;
 
@@ -61,6 +62,15 @@ const useCatalogStore = makeStore((set, get) => ({
 }));
 
 // ── mocked settings / registry ───────────────────────────────────────────────
+// api.i18n in English, as Safelight words it: placeholders filled, a count
+// picking locales/en.json's plural form.
+const english = (key, values) => {
+  const message = en[key] ?? key;
+  const text = typeof message === "string" ? message : values?.count === 1 ? message.one : message.other;
+  return text.replace(/\{(\w+)\}/g, (token, name) => (values?.[name] === undefined ? token : String(values[name])));
+};
+const i18n = { t: english, useT: () => english, language: () => "en", useLanguage: () => "en", onChange: () => () => {} };
+
 const settingsMap = new Map();
 const registered = {};
 const api = {
@@ -85,6 +95,7 @@ const api = {
   registerCatalogHooks: (c) => (registered.hooks = c),
   registerSettings: (c) => (registered.settings = c),
   registerKeybinding: (c) => (registered.key = c),
+  i18n,
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

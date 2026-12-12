@@ -8,6 +8,7 @@
 
 import { nameProblem, normalizeKeywordName } from "./names.ts";
 import { createNode, type KeywordNode } from "./tree.ts";
+import { english, type Translate } from "./words.ts";
 
 export interface ParsedLrText {
   roots: KeywordNode[];
@@ -16,7 +17,7 @@ export interface ParsedLrText {
   errors: string[];
 }
 
-export function parseLrText(text: string): ParsedLrText {
+export function parseLrText(text: string, t: Translate = english): ParsedLrText {
   const roots: KeywordNode[] = [];
   const errors: string[] = [];
   let keywordCount = 0;
@@ -34,19 +35,19 @@ export function parseLrText(text: string): ParsedLrText {
     const spaces = tabs === 0 ? /^ */.exec(line)![0].length : 0;
     const depth = tabs > 0 ? tabs : Math.floor(spaces / 4);
     const content = line.trim();
-    const at = `line ${i + 1}`;
+    const lineNumber = i + 1;
 
     const synonym = /^\{(.*)\}$/.exec(content);
     if (synonym) {
       const owner = stack[depth - 1];
       if (!owner) {
-        errors.push(`${at}: synonym "${synonym[1]}" has no keyword above it`);
+        errors.push(t('line {line}: synonym "{name}" has no keyword above it', { line: lineNumber, name: synonym[1] }));
         continue;
       }
       const name = normalizeKeywordName(synonym[1]);
-      const problem = nameProblem(name);
+      const problem = nameProblem(name, t);
       if (problem) {
-        errors.push(`${at}: ${problem}`);
+        errors.push(t("line {line}: {problem}", { line: lineNumber, problem }));
         continue;
       }
       if (!owner.synonyms.some((s) => s.toLowerCase() === name.toLowerCase())) {
@@ -58,13 +59,13 @@ export function parseLrText(text: string): ParsedLrText {
 
     const excluded = /^\[(.*)\]$/.exec(content);
     const name = normalizeKeywordName(excluded ? excluded[1] : content);
-    const problem = nameProblem(name);
+    const problem = nameProblem(name, t);
     if (problem) {
-      errors.push(`${at}: ${problem}`);
+      errors.push(t("line {line}: {problem}", { line: lineNumber, problem }));
       continue;
     }
     if (depth > stack.length) {
-      errors.push(`${at}: "${name}" skips an indentation level`);
+      errors.push(t('line {line}: "{name}" skips an indentation level', { line: lineNumber, name }));
       continue;
     }
 

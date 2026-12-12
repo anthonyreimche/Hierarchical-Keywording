@@ -3,6 +3,8 @@
 // at their initial values and kit components left as named markers, so the
 // assertions read which kit pieces the panel uses and how they're configured.
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
+import en from "./locales/en.json" with { type: "json" };
 
 globalThis.window ??= globalThis;
 
@@ -70,6 +72,16 @@ const ui = new Proxy(
   { get: (_, key) => (key === "tokens" ? {} : key === "notify" ? notify : `ui.${String(key)}`) },
 );
 
+// api.i18n as Safelight words it: the language's file, then en.json's plural
+// forms, then the English key; placeholders filled, a count picking the form.
+let messages = {};
+const t = (key, values) => {
+  const message = messages[key] ?? en[key] ?? key;
+  const text = typeof message === "string" ? message : values?.count === 1 ? message.one : message.other;
+  return text.replace(/\{(\w+)\}/g, (token, name) => (values?.[name] === undefined ? token : String(values[name])));
+};
+const i18n = { t, useT: () => t, language: () => "en", useLanguage: () => "en", onChange: () => () => {} };
+
 const settingsMap = new Map();
 const stores = [];
 const photos = [];
@@ -99,6 +111,7 @@ const api = {
   registerCatalogHooks() {},
   registerSettings: (c) => (registered.settings = c),
   registerKeybinding() {},
+  i18n,
 };
 const registered = {};
 
@@ -231,6 +244,19 @@ const render = () => elements(expand(react.createElement(registered.panel.compon
     [],
     "no inline font families in the panel",
   );
+}
+
+// In French the panel's own words are French; keyword names stay as they are.
+{
+  messages = JSON.parse(readFileSync(new URL("./locales/fr.json", import.meta.url), "utf8"));
+  const all = render();
+  const buttons = all.filter((el) => el.type === "ui.Button").map((el) => textOf(el));
+  assert.ok(buttons.includes(messages.Export) && !buttons.includes("Export"), "the footer's buttons are in French");
+  const entry = all.find((el) => el.type === "ui.TextInput" && el.props.title === messages["Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy"]);
+  assert.ok(entry, "the entry field's tooltip is in French");
+  const counts = all.filter((el) => el.type === "ui.Button" && /cliquez pour filtrer/.test(el.props.title ?? ""));
+  assert.ok(counts.length > 0, "the row counts' tooltips are in French");
+  messages = {};
 }
 
 mod.deactivate();

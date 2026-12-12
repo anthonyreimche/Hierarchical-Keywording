@@ -8,6 +8,54 @@ function initRuntime(a) {
 	ui = a.ui;
 }
 //#endregion
+//#region src/model/words.ts
+const plurals = {
+	"{count} photos — click to filter, Ctrl+click to add to filter": {
+		"one": "{count} photo — click to filter, Ctrl+click to add to filter",
+		"other": "{count} photos — click to filter, Ctrl+click to add to filter"
+	},
+	"{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter": {
+		"one": "{count} photo ({deep} incl. children) — click to filter, Ctrl+click to add to filter",
+		"other": "{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter"
+	},
+	"{count} keywords": {
+		"one": "{count} keyword",
+		"other": "{count} keywords"
+	},
+	"{count} photos": {
+		"one": "{count} photo",
+		"other": "{count} photos"
+	},
+	"Deletes {keywords} and removes their tags from {photos}.": {
+		"one": "Deletes {keywords} and removes its tags from {photos}.",
+		"other": "Deletes {keywords} and removes their tags from {photos}."
+	},
+	"Deletes {keywords} (no photos are tagged with them).": {
+		"one": "Deletes {keywords} (no photos are tagged with it).",
+		"other": "Deletes {keywords} (no photos are tagged with them)."
+	},
+	"Filtering by {count} keywords": {
+		"one": "Filtering by {count} keyword",
+		"other": "Filtering by {count} keywords"
+	},
+	"Tagged {count} photos with \"{name}\"": {
+		"one": "Tagged {count} photo with \"{name}\"",
+		"other": "Tagged {count} photos with \"{name}\""
+	},
+	"Applied {count} keywords to {photos} photos": {
+		"one": "Applied {count} keyword to {photos} photos",
+		"other": "Applied {count} keywords to {photos} photos"
+	},
+	"Imported {added} new, merged {merged} existing — {count} lines skipped": {
+		"one": "Imported {added} new, merged {merged} existing — {count} line skipped",
+		"other": "Imported {added} new, merged {merged} existing — {count} lines skipped"
+	}
+};
+const english = (key, values) => {
+	const forms = plurals[key];
+	return (forms ? values?.count === 1 ? forms.one : forms.other : key).replace(/\{(\w+)\}/g, (token, name) => values?.[name] === void 0 ? token : String(values[name]));
+};
+//#endregion
 //#region src/model/names.ts
 const FORBIDDEN = /[|>,[\]{}\t]/;
 /** Trim and collapse internal whitespace runs to single spaces. */
@@ -19,10 +67,10 @@ function keyOf(name) {
 	return name.toLowerCase();
 }
 /** null when the (already normalized) name is usable, else the reason. */
-function nameProblem(name) {
-	if (name.length === 0) return "empty name";
+function nameProblem(name, t = english) {
+	if (name.length === 0) return t("empty name");
 	const hit = FORBIDDEN.exec(name);
-	if (hit) return `"${hit[0]}" is not allowed in keyword names`;
+	if (hit) return t("\"{character}\" is not allowed in keyword names", { character: hit[0] });
 	return null;
 }
 //#endregion
@@ -127,13 +175,13 @@ function mergeForest(roots, incoming, index = indexTree(roots), under = null) {
 /** Resolve a path of raw segment names, creating what's missing. An existing
 *  name anywhere in the tree wins over the typed position (unique-name
 *  policy), and the walk continues under it. */
-function ensurePath(roots, rawPath) {
+function ensurePath(roots, rawPath, t = english) {
 	const index = indexTree(roots);
 	const createdNames = [];
 	let cursor = null;
 	for (const raw of rawPath) {
 		const name = normalizeKeywordName(raw);
-		const problem = nameProblem(name);
+		const problem = nameProblem(name, t);
 		if (problem) return {
 			leaf: null,
 			createdNames,
@@ -163,9 +211,9 @@ function ensurePath(roots, rawPath) {
 }
 /** Rename in place; renaming onto an existing name merges this node (and its
 *  subtree) into the incumbent. */
-function renameNode(roots, key, rawNewName) {
+function renameNode(roots, key, rawNewName, t = english) {
 	const newName = normalizeKeywordName(rawNewName);
-	const problem = nameProblem(newName);
+	const problem = nameProblem(newName, t);
 	if (problem) return {
 		kind: "invalid",
 		reason: problem
@@ -273,7 +321,7 @@ function sanitizeForest(input) {
 }
 //#endregion
 //#region src/model/lr-text.ts
-function parseLrText(text) {
+function parseLrText(text, t = english) {
 	const roots = [];
 	const errors = [];
 	let keywordCount = 0;
@@ -287,18 +335,24 @@ function parseLrText(text) {
 		const spaces = tabs === 0 ? /^ */.exec(line)[0].length : 0;
 		const depth = tabs > 0 ? tabs : Math.floor(spaces / 4);
 		const content = line.trim();
-		const at = `line ${i + 1}`;
+		const lineNumber = i + 1;
 		const synonym = /^\{(.*)\}$/.exec(content);
 		if (synonym) {
 			const owner = stack[depth - 1];
 			if (!owner) {
-				errors.push(`${at}: synonym "${synonym[1]}" has no keyword above it`);
+				errors.push(t("line {line}: synonym \"{name}\" has no keyword above it", {
+					line: lineNumber,
+					name: synonym[1]
+				}));
 				continue;
 			}
 			const name = normalizeKeywordName(synonym[1]);
-			const problem = nameProblem(name);
+			const problem = nameProblem(name, t);
 			if (problem) {
-				errors.push(`${at}: ${problem}`);
+				errors.push(t("line {line}: {problem}", {
+					line: lineNumber,
+					problem
+				}));
 				continue;
 			}
 			if (!owner.synonyms.some((s) => s.toLowerCase() === name.toLowerCase())) {
@@ -309,13 +363,19 @@ function parseLrText(text) {
 		}
 		const excluded = /^\[(.*)\]$/.exec(content);
 		const name = normalizeKeywordName(excluded ? excluded[1] : content);
-		const problem = nameProblem(name);
+		const problem = nameProblem(name, t);
 		if (problem) {
-			errors.push(`${at}: ${problem}`);
+			errors.push(t("line {line}: {problem}", {
+				line: lineNumber,
+				problem
+			}));
 			continue;
 		}
 		if (depth > stack.length) {
-			errors.push(`${at}: "${name}" skips an indentation level`);
+			errors.push(t("line {line}: \"{name}\" skips an indentation level", {
+				line: lineNumber,
+				name
+			}));
 			continue;
 		}
 		const node = createNode(name, { includeOnExport: !excluded });
@@ -353,6 +413,8 @@ const SETTING_TREE = "tree";
 const SETTING_PANEL_UI = "panelUi";
 const PERSIST_DELAY_MS = 300;
 const RECENT_LIMIT = 12;
+/** The model's words in the interface's language. */
+const say = (key, values) => api.i18n.t(key, values);
 let kw;
 let persistTimer;
 let uiTimer;
@@ -477,7 +539,7 @@ async function applyPaths(paths, ids = targetIds()) {
 	const { roots } = kw.getState();
 	const leafKeys = [];
 	for (const path of paths) {
-		const { leaf, createdNames, problem } = ensurePath(roots, path);
+		const { leaf, createdNames, problem } = ensurePath(roots, path, say);
 		if (problem || !leaf) {
 			if (problem) result.errors.push(problem);
 			continue;
@@ -497,7 +559,7 @@ async function applyPaths(paths, ids = targetIds()) {
 		} catch (err) {
 			result.errors.push(String(err));
 		}
-	} else if (ids.length === 0 && leafKeys.length > 0) result.errors.push("No photo selected");
+	} else if (ids.length === 0 && leafKeys.length > 0) result.errors.push(api.i18n.t("No photo selected"));
 	bump();
 	return result;
 }
@@ -598,7 +660,7 @@ async function renameNodeAction(key, newName) {
 	const before = occurrences(/* @__PURE__ */ new Set([key]));
 	const oldName = indexTree(roots).get(key)?.node.name ?? key;
 	const snapshot = structuredClone(roots);
-	const res = renameNode(roots, key, newName);
+	const res = renameNode(roots, key, newName, say);
 	if (res.kind === "invalid") return {
 		ok: false,
 		message: res.reason,
@@ -606,7 +668,7 @@ async function renameNodeAction(key, newName) {
 	};
 	if (res.kind === "missing") return {
 		ok: false,
-		message: "Keyword no longer exists",
+		message: api.i18n.t("Keyword no longer exists"),
 		tone: "warning"
 	};
 	const finalName = res.kind === "merged" ? res.into : indexTree(roots).get(keyOf(normalizeKeywordName(newName)))?.node.name;
@@ -618,13 +680,19 @@ async function renameNodeAction(key, newName) {
 			try {
 				await catalog.addKeywords(before.ids, [finalName]);
 			} catch (err) {
-				return `Couldn't rename "${oldName}": ${String(err)}`;
+				return api.i18n.t("Couldn't rename \"{name}\": {reason}", {
+					name: oldName,
+					reason: String(err)
+				});
 			}
 			const stale = before.variants.filter((v) => v !== finalName);
 			if (stale.length > 0) try {
 				await catalog.removeKeywords(before.ids, stale);
 			} catch (err) {
-				warning = `Renamed to "${finalName}", but the old spelling may remain on some photos: ${String(err)}`;
+				warning = api.i18n.t("Renamed to \"{name}\", but the old spelling may remain on some photos: {reason}", {
+					name: finalName,
+					reason: String(err)
+				});
 			}
 			return null;
 		}, {
@@ -655,7 +723,7 @@ async function renameNodeAction(key, newName) {
 	bump();
 	return {
 		ok: true,
-		message: warning ?? (res.kind === "merged" ? `Merged into "${res.into}"` : null),
+		message: warning ?? (res.kind === "merged" ? api.i18n.t("Merged into \"{name}\"", { name: res.into }) : null),
 		tone: warning ? "warning" : "info"
 	};
 }
@@ -690,7 +758,10 @@ async function deleteNodeAction(key) {
 		});
 	} catch (err) {
 		restoreTree(snapshot);
-		return `Couldn't delete "${names[0]}": ${String(err)}`;
+		return api.i18n.t("Couldn't delete \"{name}\": {reason}", {
+			name: names[0],
+			reason: String(err)
+		});
 	}
 	kw.setState((s) => ({
 		recent: s.recent.filter((r) => !keys.has(keyOf(r))),
@@ -722,8 +793,8 @@ function addRootKeyword(name) {
 function createChild(parentKey) {
 	const { roots } = kw.getState();
 	const index = indexTree(roots);
-	let name = "New Keyword";
-	for (let n = 2; index.has(keyOf(name)); n++) name = `New Keyword ${n}`;
+	let name = api.i18n.t("New Keyword");
+	for (let n = 2; index.has(keyOf(name)); n++) name = api.i18n.t("New Keyword {number}", { number: n });
 	const parent = parentKey ? index.get(parentKey)?.node ?? null : null;
 	mergeForest(roots, [createNode(name)], index, parent);
 	if (parentKey) expandNode(parentKey);
@@ -782,7 +853,7 @@ function currentFilterPredicate() {
 	return (photo) => photo.keywords.some((k) => closure.has(keyOf(k)));
 }
 function importLrText(text) {
-	const parsed = parseLrText(text);
+	const parsed = parseLrText(text, say);
 	const stats = mergeForest(kw.getState().roots, parsed.roots);
 	if (stats.added > 0 || stats.merged > 0) {
 		persistTree();
@@ -889,16 +960,19 @@ function unfiledMatching(unfiled, search) {
 }
 //#endregion
 //#region src/model/paths.ts
-function parseEntry(raw) {
+function parseEntry(raw, t = english) {
 	const paths = [];
 	const errors = [];
 	for (const term of raw.split(",")) {
 		if (term.trim().length === 0) continue;
 		const segments = term.split(/[>|]/).map(normalizeKeywordName).filter((s) => s.length > 0);
 		if (segments.length === 0) continue;
-		const bad = segments.map(nameProblem).find((p) => p !== null);
+		const bad = segments.map((s) => nameProblem(s, t)).find((p) => p !== null);
 		if (bad) {
-			errors.push(`"${term.trim()}": ${bad}`);
+			errors.push(t("\"{term}\": {problem}", {
+				term: term.trim(),
+				problem: bad
+			}));
 			continue;
 		}
 		paths.push(segments);
@@ -1017,6 +1091,7 @@ function EntryField() {
 	const recentNames = kw((s) => s.recent);
 	const targets = useTargetPhotos();
 	const counts = useKeywordCounts();
+	const t = api.i18n.useT();
 	const [value, setValue] = React.useState("");
 	const boxRef = React.useRef(null);
 	useEntryFocus(React.useCallback(() => {
@@ -1035,23 +1110,27 @@ function EntryField() {
 			for (const syn of node.synonyms) entries.push({
 				match: syn,
 				insert: node.name,
-				context: `synonym of ${pathLabel}`
+				context: t("synonym of {path}", { path: pathLabel })
 			});
 		}
 		for (const [key, { display }] of counts) if (!index.has(key)) entries.push({
 			match: display,
 			insert: display,
-			context: "unfiled"
+			context: t("unfiled")
 		});
 		return entries;
-	}, [revision, counts]);
+	}, [
+		revision,
+		counts,
+		t
+	]);
 	const recent = React.useMemo(() => {
 		return recentChips(recentNames, kw.getState().roots);
 	}, [revision, recentNames]);
 	const term = currentTerm(value);
 	const suggestions = React.useMemo(() => suggestKeywords(term, vocabulary), [term, vocabulary]);
 	const apply = async (raw) => {
-		const { paths, errors } = parseEntry(raw);
+		const { paths, errors } = parseEntry(raw, t);
 		if (paths.length === 0 && errors.length === 0) return;
 		const result = await applyPaths(paths);
 		const problems = [...errors, ...result.errors];
@@ -1063,8 +1142,11 @@ function EntryField() {
 			return;
 		}
 		setValue("");
-		if (result.applied.length > 0) ui.notify(targets.length > 1 ? `Applied ${result.applied.length} keyword${result.applied.length > 1 ? "s" : ""} to ${targets.length} photos` : `Applied ${result.applied.join(", ")}`);
-		else if (result.created.length > 0) ui.notify(`Created ${result.created.join(", ")} (no photo selected)`);
+		if (result.applied.length > 0) ui.notify(targets.length > 1 ? t("Applied {count} keywords to {photos} photos", {
+			count: result.applied.length,
+			photos: targets.length
+		}) : t("Applied {names}", { names: result.applied.join(", ") }));
+		else if (result.created.length > 0) ui.notify(t("Created {names} (no photo selected)", { names: result.created.join(", ") }));
 	};
 	const takeSuggestion = (insert) => {
 		const next = withTermReplaced(value, insert);
@@ -1076,8 +1158,8 @@ function EntryField() {
 		onChange: setValue,
 		suggestions,
 		onAccept: takeSuggestion,
-		placeholder: targets.length > 1 ? `Add keywords to ${targets.length} photos…` : "Add keywords…",
-		title: "Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy",
+		placeholder: targets.length > 1 ? t("Add keywords to {count} photos…", { count: targets.length }) : t("Add keywords…"),
+		title: t("Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy"),
 		onKeyDown: (e) => {
 			if (e.key === "Enter") {
 				e.preventDefault();
@@ -1093,20 +1175,29 @@ function EntryField() {
 		key: name,
 		variant: "secondary",
 		size: "sm",
-		title: `Apply "${name}"`,
+		title: t("Apply \"{name}\"", { name }),
 		onClick: () => void applyPaths([[name]])
 	}, name))));
 }
 //#endregion
 //#region src/model/delete-wording.ts
-function deletePreviewWording({ keywordCount, photoCount }) {
-	const single = keywordCount === 1;
-	return {
-		keywords: `${keywordCount} keyword${single ? "" : "s"}`,
-		photos: `${photoCount} photo${photoCount === 1 ? "" : "s"}`,
-		removes: `and removes ${single ? "its" : "their"} tags from`,
-		untagged: `(no photos are tagged with ${single ? "it" : "them"}).`
+const COUNTS = /(\{keywords\}|\{photos\})/;
+function deletePreviewWording({ keywordCount, photoCount }, t = english) {
+	const counts = {
+		"{keywords}": t("{count} keywords", { count: keywordCount }),
+		"{photos}": t("{count} photos", { count: photoCount })
 	};
+	return (photoCount > 0 ? t("Deletes {keywords} and removes their tags from {photos}.", {
+		count: keywordCount,
+		keywords: "{keywords}",
+		photos: "{photos}"
+	}) : t("Deletes {keywords} (no photos are tagged with them).", {
+		count: keywordCount,
+		keywords: "{keywords}"
+	})).split(COUNTS).filter((piece) => piece !== "").map((piece) => piece in counts ? {
+		text: counts[piece],
+		strong: true
+	} : { text: piece });
 }
 //#endregion
 //#region src/model/parent-choices.ts
@@ -1134,6 +1225,7 @@ function NodeEditor({ data, armDelete, onClose }) {
 	const { node, key } = data;
 	const [synText, setSynText] = React.useState(node.synonyms.join(", "));
 	const [confirming, setConfirming] = React.useState(armDelete);
+	const t = api.i18n.useT();
 	const revision = kw((s) => s.revision);
 	const parent = React.useMemo(() => parentChoices(kw.getState().roots, key), [revision, key]);
 	const commitSynonyms = () => {
@@ -1141,7 +1233,10 @@ function NodeEditor({ data, armDelete, onClose }) {
 		const bad = parts.find((s) => nameProblem(s));
 		if (bad) {
 			ui.notify({
-				message: `Synonym "${bad}": ${nameProblem(bad)}`,
+				message: t("Synonym \"{name}\": {problem}", {
+					name: bad,
+					problem: nameProblem(bad, t) ?? ""
+				}),
 				tone: "warning"
 			});
 			return;
@@ -1149,11 +1244,11 @@ function NodeEditor({ data, armDelete, onClose }) {
 		setSynonyms(key, parts);
 	};
 	const preview = confirming ? previewDelete(key) : null;
-	const wording = preview ? deletePreviewWording(preview) : null;
-	return /* @__PURE__ */ React.createElement("div", { style: { margin: `2px 4px 6px ${data.depth * 14 + 19}px` } }, /* @__PURE__ */ React.createElement(ui.Card, null, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(ui.Field, { label: "Synonyms" }, /* @__PURE__ */ React.createElement(ui.TextInput, {
+	const wording = preview ? deletePreviewWording(preview, t) : null;
+	return /* @__PURE__ */ React.createElement("div", { style: { margin: `2px 4px 6px ${data.depth * 14 + 19}px` } }, /* @__PURE__ */ React.createElement(ui.Card, null, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(ui.Field, { label: t("Synonyms") }, /* @__PURE__ */ React.createElement(ui.TextInput, {
 		value: synText,
 		onChange: setSynText,
-		title: "Comma-separated; matched by autocomplete and search",
+		title: t("Comma-separated; matched by autocomplete and search"),
 		onBlur: commitSynonyms,
 		onKeyDown: (e) => {
 			if (e.key === "Enter") {
@@ -1165,26 +1260,29 @@ function NodeEditor({ data, armDelete, onClose }) {
 	})), /* @__PURE__ */ React.createElement(ui.Toggle, {
 		checked: node.includeOnExport,
 		onChange: (v) => setFlag(key, "includeOnExport", v),
-		label: "Include on export"
+		label: t("Include on export")
 	}), /* @__PURE__ */ React.createElement(ui.Toggle, {
 		checked: node.exportParents,
 		onChange: (v) => setFlag(key, "exportParents", v),
-		label: "Export parent keywords"
+		label: t("Export parent keywords")
 	}), /* @__PURE__ */ React.createElement(ui.Toggle, {
 		checked: node.exportSynonyms,
 		onChange: (v) => setFlag(key, "exportSynonyms", v),
-		label: "Export synonyms"
-	}), /* @__PURE__ */ React.createElement(ui.Field, { label: "Parent" }, /* @__PURE__ */ React.createElement(ui.Select, {
+		label: t("Export synonyms")
+	}), /* @__PURE__ */ React.createElement(ui.Field, { label: t("Parent") }, /* @__PURE__ */ React.createElement(ui.Select, {
 		value: parent.value,
 		onChange: (v) => {
 			if (!moveNodeAction(key, v === "" ? null : v)) ui.notify({
-				message: "Can't move a keyword into its own branch",
+				message: t("Can't move a keyword into its own branch"),
 				tone: "warning"
 			});
 		},
-		options: parent.options,
-		ariaLabel: "Parent keyword"
-	})), confirming && preview && wording ? /* @__PURE__ */ React.createElement(ui.Stack, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, "Deletes ", /* @__PURE__ */ React.createElement("strong", null, wording.keywords), " ", preview.photoCount > 0 ? /* @__PURE__ */ React.createElement(React.Fragment, null, wording.removes, " ", /* @__PURE__ */ React.createElement("strong", null, wording.photos), ".") : wording.untagged), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
+		options: parent.options.map((o) => o.value === "" ? {
+			...o,
+			label: t(o.label)
+		} : o),
+		ariaLabel: t("Parent keyword")
+	})), confirming && preview && wording ? /* @__PURE__ */ React.createElement(ui.Stack, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, wording.map((part, i) => part.strong ? /* @__PURE__ */ React.createElement("strong", { key: i }, part.text) : /* @__PURE__ */ React.createElement(React.Fragment, { key: i }, part.text))), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "danger",
 		size: "sm",
 		onClick: () => {
@@ -1196,28 +1294,30 @@ function NodeEditor({ data, armDelete, onClose }) {
 				onClose();
 			});
 		}
-	}, "Delete"), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, t("Delete")), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		onClick: () => setConfirming(false)
-	}, "Cancel"))) : /* @__PURE__ */ React.createElement(ui.Row, {
+	}, t("Cancel")))) : /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 6,
 		justify: "space-between"
 	}, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		onClick: () => setConfirming(true)
-	}, "Delete…"), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, t("Delete…")), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "secondary",
 		size: "sm",
 		onClick: onClose
-	}, "Done")))));
+	}, t("Done"))))));
 }
 //#endregion
 //#region src/model/count-wording.ts
-function countButtonTitle(count, deepCount) {
-	const photos = `${count} photo${count === 1 ? "" : "s"}`;
-	return `${deepCount !== count ? `${photos} (${deepCount} incl. children)` : photos} — click to filter, Ctrl+click to add to filter`;
+function countButtonTitle(count, deepCount, t = english) {
+	return deepCount !== count ? t("{count} photos ({deep} incl. children) — click to filter, Ctrl+click to add to filter", {
+		count,
+		deep: deepCount
+	}) : t("{count} photos — click to filter, Ctrl+click to add to filter", { count });
 }
 //#endregion
 //#region src/ui/TreeRow.tsx
@@ -1225,6 +1325,7 @@ const DND_KEYWORD = "application/x-hk-keyword";
 const DND_PHOTOS = "application/x-safelight-photos";
 function TreeRow(props) {
 	const { data, hasChildren, expanded, checkState, count, deepCount, filterActive } = props;
+	const t = api.i18n.useT();
 	const [hover, setHover] = React.useState(false);
 	const [dropping, setDropping] = React.useState(false);
 	const acceptsDrop = (e) => (e.dataTransfer.types.includes("application/x-hk-keyword") || e.dataTransfer.types.includes("application/x-safelight-photos")) && !props.unfiled;
@@ -1251,13 +1352,16 @@ function TreeRow(props) {
 			if (photoJson) {
 				try {
 					const ids = JSON.parse(photoJson);
-					if (Array.isArray(ids) && ids.length > 0) applyPaths([[data.node.name]], ids).then(() => ui.notify(`Tagged ${ids.length} photo${ids.length > 1 ? "s" : ""} with "${data.node.name}"`));
+					if (Array.isArray(ids) && ids.length > 0) applyPaths([[data.node.name]], ids).then(() => ui.notify(t("Tagged {count} photos with \"{name}\"", {
+						count: ids.length,
+						name: data.node.name
+					})));
 				} catch {}
 				return;
 			}
 			const dragged = e.dataTransfer.getData(DND_KEYWORD);
 			if (dragged && dragged !== data.key && !moveNodeAction(dragged, data.key)) ui.notify({
-				message: "Can't move a keyword into its own branch",
+				message: t("Can't move a keyword into its own branch"),
 				tone: "warning"
 			});
 		},
@@ -1279,7 +1383,7 @@ function TreeRow(props) {
 		}
 	}, hasChildren ? /* @__PURE__ */ React.createElement("span", {
 		onClick: () => toggleExpanded(data.key),
-		title: expanded ? "Collapse" : "Expand",
+		title: expanded ? t("Collapse") : t("Expand"),
 		style: {
 			width: 14,
 			textAlign: "center",
@@ -1294,7 +1398,7 @@ function TreeRow(props) {
 		checked: checkState === "on" ? true : checkState === "mixed" ? "mixed" : false,
 		onChange: () => void toggleOnTargets(data.key),
 		ariaLabel: data.node.name,
-		title: checkState === "on" ? "Remove from selected photos" : "Apply to selected photos"
+		title: checkState === "on" ? t("Remove from selected photos") : t("Apply to selected photos")
 	}), props.renaming ? /* @__PURE__ */ React.createElement(RenameInput, {
 		data,
 		onDone: props.onRenameEnd
@@ -1309,20 +1413,20 @@ function TreeRow(props) {
 	}, /* @__PURE__ */ React.createElement(ui.Text, {
 		tone: props.unfiled ? "secondary" : "primary",
 		truncate: true,
-		title: data.node.synonyms.length > 0 ? `Synonyms: ${data.node.synonyms.join(", ")}` : void 0
+		title: data.node.synonyms.length > 0 ? t("Synonyms: {synonyms}", { synonyms: data.node.synonyms.join(", ") }) : void 0
 	}, data.node.name, !data.node.includeOnExport && /* @__PURE__ */ React.createElement("span", {
-		title: "Excluded from export",
+		title: t("Excluded from export"),
 		style: { color: ui.tokens.textMuted }
 	}, " ", "⊘"))), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		active: filterActive,
-		title: countButtonTitle(count, deepCount),
+		title: countButtonTitle(count, deepCount, t),
 		onClick: (e) => toggleFilterKey(data.key, e.ctrlKey || e.metaKey)
 	}, count), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
-		title: "Keyword menu",
+		title: t("Keyword menu"),
 		onClick: (e) => props.onOpenMenu(e, data),
 		style: { visibility: hover ? "visible" : "hidden" }
 	}, "⋯"));
@@ -1397,6 +1501,7 @@ function KeywordTreePanel() {
 	const expanded = kw((s) => s.expanded);
 	const filterKeys = kw((s) => s.filterKeys);
 	const editingKey = kw((s) => s.editingKey);
+	const t = api.i18n.useT();
 	const targets = useTargetPhotos();
 	const counts = useKeywordCounts();
 	const targetCounts = React.useMemo(() => targetKeyCounts(targets), [targets]);
@@ -1479,54 +1584,54 @@ function KeywordTreePanel() {
 		const haveTargets = targetIds().length > 0;
 		if (isUnfiled) return [
 			{
-				label: "Add to keyword tree",
+				label: t("Add to keyword tree"),
 				onClick: () => {
 					addRootKeyword(name);
-					ui.notify(`Added "${name}" to the tree`);
+					ui.notify(t("Added \"{name}\" to the tree", { name }));
 				}
 			},
 			{
-				label: "Filter by this",
+				label: t("Filter by this"),
 				onClick: () => toggleFilterKey(data.key, false)
 			},
 			{
-				label: "Remove from selection",
+				label: t("Remove from selection"),
 				disabled: !haveTargets,
-				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`))
+				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(t("Removed \"{name}\"", { name })))
 			}
 		];
 		return [
 			{
-				label: "New child keyword",
+				label: t("New child keyword"),
 				onClick: () => setRenamingKey(createChild(data.key))
 			},
 			{
-				label: "Rename",
+				label: t("Rename"),
 				onClick: () => setRenamingKey(data.key)
 			},
 			{
-				label: "Edit details…",
+				label: t("Edit details…"),
 				onClick: () => {
 					setArmDelete(false);
 					setEditing(data.key);
 				}
 			},
 			{
-				label: "Apply to selection",
+				label: t("Apply to selection"),
 				disabled: !haveTargets,
-				onClick: () => void applyPaths([[name]]).then(() => ui.notify(`Applied "${name}"`))
+				onClick: () => void applyPaths([[name]]).then(() => ui.notify(t("Applied \"{name}\"", { name })))
 			},
 			{
-				label: "Remove from selection",
+				label: t("Remove from selection"),
 				disabled: !haveTargets,
-				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(`Removed "${name}"`))
+				onClick: () => void removeFromTargets(data.key).then(() => ui.notify(t("Removed \"{name}\"", { name })))
 			},
 			{
-				label: "Filter by this",
+				label: t("Filter by this"),
 				onClick: () => toggleFilterKey(data.key, false)
 			},
 			{
-				label: "Delete…",
+				label: t("Delete…"),
 				danger: true,
 				onClick: () => {
 					setArmDelete(true);
@@ -1539,26 +1644,30 @@ function KeywordTreePanel() {
 		const { stats, parsed } = importLrText(await file.text());
 		if (parsed.keywordCount === 0) {
 			ui.notify({
-				message: parsed.errors[0] ?? "No keywords found — is this a Lightroom keyword list?",
+				message: parsed.errors[0] ?? t("No keywords found — is this a Lightroom keyword list?"),
 				tone: "warning"
 			});
 			return;
 		}
-		const skipped = parsed.errors.length ? ` — ${parsed.errors.length} line(s) skipped` : "";
+		const counts = {
+			added: stats.added,
+			merged: stats.merged,
+			count: parsed.errors.length
+		};
 		ui.notify({
-			message: `Imported ${stats.added} new, merged ${stats.merged} existing${skipped}`,
+			message: parsed.errors.length ? t("Imported {added} new, merged {merged} existing — {count} lines skipped", counts) : t("Imported {added} new, merged {merged} existing", counts),
 			tone: parsed.errors.length ? "warning" : "info"
 		});
 	};
 	const onExport = () => {
 		saveKeywordList().then((outcome) => {
 			if (outcome === "empty") ui.notify({
-				message: "The keyword tree is empty",
+				message: t("The keyword tree is empty"),
 				tone: "warning"
 			});
 		}, (err) => {
 			ui.notify({
-				message: `Couldn't save the keyword list: ${err instanceof Error ? err.message : String(err)}`,
+				message: t("Couldn't save the keyword list: {reason}", { reason: err instanceof Error ? err.message : String(err) }),
 				tone: "warning"
 			});
 		});
@@ -1581,15 +1690,15 @@ function KeywordTreePanel() {
 	}, /* @__PURE__ */ React.createElement(ui.Stack, { gap: 8 }, /* @__PURE__ */ React.createElement(EntryField, null), filterKeys.length > 0 && /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 6,
 		align: "center"
-	}, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, "Filtering by ", filterKeys.length, " keyword", filterKeys.length > 1 ? "s" : ""), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, /* @__PURE__ */ React.createElement(ui.Text, { tone: "secondary" }, t("Filtering by {count} keywords", { count: filterKeys.length })), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		onClick: clearFilter
-	}, "Clear")), !treeIsEmpty && /* @__PURE__ */ React.createElement(ui.TextInput, {
+	}, t("Clear"))), !treeIsEmpty && /* @__PURE__ */ React.createElement(ui.TextInput, {
 		value: search,
 		onChange: setSearch,
-		placeholder: "Search keywords…"
-	}), treeIsEmpty && unfiled.length === 0 ? /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, "No keywords yet") : /* @__PURE__ */ React.createElement("div", null, rows.map(({ data, hasChildren, expanded: isExpanded }) => /* @__PURE__ */ React.createElement(React.Fragment, { key: data.key }, /* @__PURE__ */ React.createElement(TreeRow, {
+		placeholder: t("Search keywords…")
+	}), treeIsEmpty && unfiled.length === 0 ? /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, t("No keywords yet")) : /* @__PURE__ */ React.createElement("div", null, rows.map(({ data, hasChildren, expanded: isExpanded }) => /* @__PURE__ */ React.createElement(React.Fragment, { key: data.key }, /* @__PURE__ */ React.createElement(TreeRow, {
 		data,
 		hasChildren,
 		expanded: isExpanded,
@@ -1608,7 +1717,7 @@ function KeywordTreePanel() {
 			setEditing(null);
 			setArmDelete(false);
 		}
-	}))), noMatches && /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 0" } }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, "No keywords match \"", search, "\""))), shownUnfiled.length > 0 && /* @__PURE__ */ React.createElement(ui.Section, { title: /* @__PURE__ */ React.createElement("span", { title: "Keywords on photos in this catalogue that aren't in your tree yet" }, "Unfiled") }, /* @__PURE__ */ React.createElement("div", null, shownUnfiled.map(({ key, display, count }) => /* @__PURE__ */ React.createElement(TreeRow, {
+	}))), noMatches && /* @__PURE__ */ React.createElement("div", { style: { padding: "4px 0" } }, /* @__PURE__ */ React.createElement(ui.Text, { tone: "muted" }, t("No keywords match \"{search}\"", { search })))), shownUnfiled.length > 0 && /* @__PURE__ */ React.createElement(ui.Section, { title: /* @__PURE__ */ React.createElement("span", { title: t("Keywords on photos in this catalogue that aren't in your tree yet") }, t("Unfiled")) }, /* @__PURE__ */ React.createElement("div", null, shownUnfiled.map(({ key, display, count }) => /* @__PURE__ */ React.createElement(TreeRow, {
 		key,
 		data: {
 			node: createNode(display),
@@ -1633,19 +1742,19 @@ function KeywordTreePanel() {
 	}, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
-		title: "Create a top-level keyword",
+		title: t("Create a top-level keyword"),
 		onClick: () => setRenamingKey(createChild(null))
-	}, "+ New"), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
+	}, t("+ New")), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
-		title: "Import a Lightroom keyword list (.txt)",
+		title: t("Import a Lightroom keyword list (.txt)"),
 		onClick: () => fileRef.current?.click()
-	}, "Import…"), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, t("Import…")), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
-		title: "Export the tree as a Lightroom keyword list (.txt)",
+		title: t("Export the tree as a Lightroom keyword list (.txt)"),
 		onClick: onExport
-	}, "Export")))), /* @__PURE__ */ React.createElement("input", {
+	}, t("Export"))))), /* @__PURE__ */ React.createElement("input", {
 		ref: fileRef,
 		type: "file",
 		accept: ".txt,text/plain",
@@ -1705,7 +1814,7 @@ function activate(api) {
 	api.registerGridMenuItem({
 		id: `${ID}.add`,
 		order: 12,
-		label: (ids) => ids.length > 1 ? `Add keywords… (${ids.length})` : "Add keywords…",
+		label: (ids) => ids.length > 1 ? api.i18n.t("Add keywords… ({count})", { count: ids.length }) : api.i18n.t("Add keywords…"),
 		onClick: (ids) => openPanelAndFocus(ids)
 	});
 	api.registerKeybinding({

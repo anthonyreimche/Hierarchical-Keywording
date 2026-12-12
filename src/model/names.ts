@@ -4,6 +4,8 @@
 // separator), ">" and "," (entry-field separators), "[]{}"  (Lightroom .txt
 // markers), and tabs (its indentation).
 
+import { english, type Translate } from "./words.ts";
+
 const FORBIDDEN = /[|>,[\]{}\t]/;
 
 /** Trim and collapse internal whitespace runs to single spaces. */
@@ -17,9 +19,9 @@ export function keyOf(name: string): string {
 }
 
 /** null when the (already normalized) name is usable, else the reason. */
-export function nameProblem(name: string): string | null {
-  if (name.length === 0) return "empty name";
+export function nameProblem(name: string, t: Translate = english): string | null {
+  if (name.length === 0) return t("empty name");
   const hit = FORBIDDEN.exec(name);
-  if (hit) return `"${hit[0]}" is not allowed in keyword names`;
+  if (hit) return t('"{character}" is not allowed in keyword names', { character: hit[0] });
   return null;
 }

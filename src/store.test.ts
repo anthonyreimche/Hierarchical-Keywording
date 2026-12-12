@@ -16,6 +16,7 @@ import {
   targetKeyCounts,
 } from "./store.ts";
 import { createNode, indexTree } from "./model/tree.ts";
+import { english } from "./model/words.ts";
 import type { StateCreator } from "zustand";
 import type { AppStore, CatalogPhoto, CatalogState, SafelightAPI } from "./safelight";
 
@@ -94,6 +95,7 @@ const api = {
     onChange: () => () => {},
   },
   stores: { useCatalogStore, create: makeStore },
+  i18n: { t: english },
   catalog: {
     // Mirrors core: the writes made while run runs are one undo step under the label.
     groupUndo: async <T,>(label: string, run: () => T | Promise<T>, hooks?: UndoHooks): Promise<T> => {

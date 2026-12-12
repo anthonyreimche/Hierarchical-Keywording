@@ -15,6 +15,7 @@ export function EntryField(): ReactElement {
   const recentNames = kw((s) => s.recent);
   const targets = useTargetPhotos();
   const counts = useKeywordCounts();
+  const t = api.i18n.useT();
 
   const [value, setValue] = React.useState("");
   const boxRef = React.useRef<HTMLDivElement | null>(null);
@@ -35,14 +36,14 @@ export function EntryField(): ReactElement {
       const pathLabel = path.join(" > ");
       entries.push({ match: node.name, insert: node.name, context: pathLabel });
       for (const syn of node.synonyms) {
-        entries.push({ match: syn, insert: node.name, context: `synonym of ${pathLabel}` });
+        entries.push({ match: syn, insert: node.name, context: t("synonym of {path}", { path: pathLabel }) });
       }
     }
     for (const [key, { display }] of counts) {
-      if (!index.has(key)) entries.push({ match: display, insert: display, context: "unfiled" });
+      if (!index.has(key)) entries.push({ match: display, insert: display, context: t("unfiled") });
     }
     return entries;
-  }, [revision, counts]);
+  }, [revision, counts, t]);
 
   const recent = React.useMemo(() => {
     void revision;
@@ -53,7 +54,7 @@ export function EntryField(): ReactElement {
   const suggestions = React.useMemo(() => suggestKeywords(term, vocabulary), [term, vocabulary]);
 
   const apply = async (raw: string) => {
-    const { paths, errors } = parseEntry(raw);
+    const { paths, errors } = parseEntry(raw, t);
     if (paths.length === 0 && errors.length === 0) return;
     const result = await applyPaths(paths);
     const problems = [...errors, ...result.errors];
@@ -65,11 +66,11 @@ export function EntryField(): ReactElement {
     if (result.applied.length > 0) {
       ui.notify(
         targets.length > 1
-          ? `Applied ${result.applied.length} keyword${result.applied.length > 1 ? "s" : ""} to ${targets.length} photos`
-          : `Applied ${result.applied.join(", ")}`,
+          ? t("Applied {count} keywords to {photos} photos", { count: result.applied.length, photos: targets.length })
+          : t("Applied {names}", { names: result.applied.join(", ") }),
       );
     } else if (result.created.length > 0) {
-      ui.notify(`Created ${result.created.join(", ")} (no photo selected)`);
+      ui.notify(t("Created {names} (no photo selected)", { names: result.created.join(", ") }));
     }
   };
 
@@ -86,8 +87,8 @@ export function EntryField(): ReactElement {
         onChange={setValue}
         suggestions={suggestions}
         onAccept={takeSuggestion}
-        placeholder={targets.length > 1 ? `Add keywords to ${targets.length} photos…` : "Add keywords…"}
-        title="Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy"
+        placeholder={targets.length > 1 ? t("Add keywords to {count} photos…", { count: targets.length }) : t("Add keywords…")}
+        title={t("Comma-separate keywords; type Nature > Birds > Eagle to create a hierarchy")}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
@@ -103,7 +104,7 @@ export function EntryField(): ReactElement {
               key={name}
               variant="secondary"
               size="sm"
-              title={`Apply "${name}"`}
+              title={t('Apply "{name}"', { name })}
               onClick={() => void applyPaths([[name]])}
             >
               {name}

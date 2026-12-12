@@ -6,6 +6,7 @@
 // ANDs, so a "don't export" on either side survives; children adopt).
 
 import { keyOf, nameProblem, normalizeKeywordName } from "./names.ts";
+import { english, type Translate } from "./words.ts";
 
 export interface KeywordNode {
   name: string;
@@ -144,13 +145,14 @@ export function mergeForest(
 export function ensurePath(
   roots: KeywordNode[],
   rawPath: string[],
+  t: Translate = english,
 ): { leaf: KeywordNode | null; createdNames: string[]; problem: string | null } {
   const index = indexTree(roots);
   const createdNames: string[] = [];
   let cursor: KeywordNode | null = null;
   for (const raw of rawPath) {
     const name = normalizeKeywordName(raw);
-    const problem = nameProblem(name);
+    const problem = nameProblem(name, t);
     if (problem) return { leaf: null, createdNames, problem };
     const existing = index.get(keyOf(name));
     if (existing) {
@@ -175,9 +177,9 @@ export type RenameResult =
 
 /** Rename in place; renaming onto an existing name merges this node (and its
  *  subtree) into the incumbent. */
-export function renameNode(roots: KeywordNode[], key: string, rawNewName: string): RenameResult {
+export function renameNode(roots: KeywordNode[], key: string, rawNewName: string, t: Translate = english): RenameResult {
   const newName = normalizeKeywordName(rawNewName);
-  const problem = nameProblem(newName);
+  const problem = nameProblem(newName, t);
   if (problem) return { kind: "invalid", reason: problem };
 
   const index = indexTree(roots);
