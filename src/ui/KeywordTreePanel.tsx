@@ -31,6 +31,8 @@ import { useKeywordCounts, useTargetPhotos } from "./hooks.ts";
 import { useMenu } from "./menu.tsx";
 import type { ContextMenuItem } from "../safelight";
 
+const ONE_LINE = { whiteSpace: "nowrap" } as const;
+
 interface VisibleRow {
   data: RowData;
   hasChildren: boolean;
@@ -282,23 +284,23 @@ export function KeywordTreePanel(): ReactElement {
           </ui.Section>
         )}
 
-        <ui.Row gap={6} justify="space-between">
+        <ui.Row gap={6} justify="space-between" wrap>
           <ui.Button
             variant="ghost"
             size="sm"
             title={t("Create a top-level keyword")}
             onClick={() => setRenamingKey(createChild(null))}
           >
-            {t("+ New")}
+            <span style={ONE_LINE}>{t("+ New")}</span>
           </ui.Button>
-          <ui.Row gap={6}>
+          <ui.Row gap={6} style={{ marginLeft: "auto" }}>
             <ui.Button
               variant="ghost"
               size="sm"
               title={t("Import a Lightroom keyword list (.txt)")}
               onClick={() => fileRef.current?.click()}
             >
-              {t("Import…")}
+              <span style={ONE_LINE}>{t("Import…")}</span>
             </ui.Button>
             <ui.Button
               variant="ghost"
@@ -306,7 +308,7 @@ export function KeywordTreePanel(): ReactElement {
               title={t("Export the tree as a Lightroom keyword list (.txt)")}
               onClick={onExport}
             >
-              {t("Export")}
+              <span style={ONE_LINE}>{t("Export")}</span>
             </ui.Button>
           </ui.Row>
         </ui.Row>

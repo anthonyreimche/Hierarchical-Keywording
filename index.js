@@ -1496,6 +1496,7 @@ function useMenu() {
 }
 //#endregion
 //#region src/ui/KeywordTreePanel.tsx
+const ONE_LINE = { whiteSpace: "nowrap" };
 function KeywordTreePanel() {
 	const revision = kw((s) => s.revision);
 	const expanded = kw((s) => s.expanded);
@@ -1738,23 +1739,27 @@ function KeywordTreePanel() {
 		onOpenMenu: (e, d) => openMenu(e, menuFor(d, true))
 	})))), /* @__PURE__ */ React.createElement(ui.Row, {
 		gap: 6,
-		justify: "space-between"
+		justify: "space-between",
+		wrap: true
 	}, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		title: t("Create a top-level keyword"),
 		onClick: () => setRenamingKey(createChild(null))
-	}, t("+ New")), /* @__PURE__ */ React.createElement(ui.Row, { gap: 6 }, /* @__PURE__ */ React.createElement(ui.Button, {
+	}, /* @__PURE__ */ React.createElement("span", { style: ONE_LINE }, t("+ New"))), /* @__PURE__ */ React.createElement(ui.Row, {
+		gap: 6,
+		style: { marginLeft: "auto" }
+	}, /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		title: t("Import a Lightroom keyword list (.txt)"),
 		onClick: () => fileRef.current?.click()
-	}, t("Import…")), /* @__PURE__ */ React.createElement(ui.Button, {
+	}, /* @__PURE__ */ React.createElement("span", { style: ONE_LINE }, t("Import…"))), /* @__PURE__ */ React.createElement(ui.Button, {
 		variant: "ghost",
 		size: "sm",
 		title: t("Export the tree as a Lightroom keyword list (.txt)"),
 		onClick: onExport
-	}, t("Export"))))), /* @__PURE__ */ React.createElement("input", {
+	}, /* @__PURE__ */ React.createElement("span", { style: ONE_LINE }, t("Export")))))), /* @__PURE__ */ React.createElement("input", {
 		ref: fileRef,
 		type: "file",
 		accept: ".txt,text/plain",

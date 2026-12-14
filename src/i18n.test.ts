@@ -70,6 +70,15 @@ function shownKeys(): string[] {
   }
 }
 
+// An ellipsis sits on its word, as in core; a plain space lets it wrap alone.
+{
+  for (const code of manifest.languages.available.filter((c) => c !== "en")) {
+    for (const [k, message] of Object.entries(locale(code))) {
+      for (const form of forms(message)) assert.ok(!form.includes(" …"), `${code} ${k}: no space before …`);
+    }
+  }
+}
+
 // English holds only the plural forms of keys it shows.
 {
   const keys = new Set(shownKeys());

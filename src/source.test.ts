@@ -67,4 +67,15 @@ function sources(dir: string): string[] {
   assert.ok(panel.includes("saveKeywordList"), "export saves through the store");
 }
 
+// Longer languages must not break a footer label over two lines: each label
+// stays on one line and the row moves the Import/Export pair down instead.
+{
+  const panel = readFileSync(join(root, "src", "ui", "KeywordTreePanel.tsx"), "utf8");
+  assert.match(panel, /const ONE_LINE = \{ whiteSpace: "nowrap" \}/, "a one-line label style");
+  for (const label of ["+ New", "Import…", "Export"]) {
+    assert.ok(panel.includes(`<span style={ONE_LINE}>{t("${label}")}</span>`), `"${label}" stays on one line`);
+  }
+  assert.match(panel, /<ui\.Row gap=\{6\} justify="space-between" wrap>/, "the footer row wraps rather than squeezing its buttons");
+}
+
 console.log("source tests passed");
